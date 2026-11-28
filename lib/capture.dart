@@ -256,11 +256,16 @@ class CaptureDecodedPacket {
     this.icmpType,
     this.sourceAddress,
     this.destinationAddress,
+    this.sourceMac,
+    this.destinationMac,
+    this.ipProtocol,
   });
   final String protocol, source, destination, summary;
   final Map<String, String> details;
   final int? sourcePort, destinationPort, ipVersion, icmpType;
   final String? sourceAddress, destinationAddress;
+  final String? sourceMac, destinationMac;
+  final int? ipProtocol;
 }
 
 CaptureDecodedPacket decodeCapturePacket(CaptureRecord record) {
@@ -282,6 +287,7 @@ CaptureDecodedPacket decodeCapturePacket(CaptureRecord record) {
     int? type,
     String? sa,
     String? da,
+    int? ipProtocol,
   ]) => CaptureDecodedPacket(
     protocol: proto,
     source: src,
@@ -294,6 +300,9 @@ CaptureDecodedPacket decodeCapturePacket(CaptureRecord record) {
     icmpType: type,
     sourceAddress: sa,
     destinationAddress: da,
+    sourceMac: b.length >= 12 ? mac(6) : null,
+    destinationMac: b.length >= 6 ? mac(0) : null,
+    ipProtocol: ipProtocol,
   );
   if (b.length < 14) {
     return result(
@@ -381,6 +390,7 @@ typedef _PacketFactory = CaptureDecodedPacket Function(
   int?,
   String?,
   String?,
+  int?,
 ]);
 typedef _TransportFactory = CaptureDecodedPacket Function(
   String,
@@ -400,6 +410,7 @@ CaptureDecodedPacket _decodeV4(
   String dm,
   _PacketFactory r,
 ) {
+  int? ipProtocol;
   CaptureDecodedPacket out(
     String proto,
     String s,
@@ -421,6 +432,7 @@ CaptureDecodedPacket _decodeV4(
     type,
     s == sm && d == dm ? null : s,
     s == sm && d == dm ? null : d,
+    ipProtocol,
   );
   if (b.length < p + 20) {
     return r(
@@ -444,6 +456,7 @@ CaptureDecodedPacket _decodeV4(
   final s = List.generate(4, (i) => '${b[p + 12 + i]}').join('.'),
       d = List.generate(4, (i) => '${b[p + 16 + i]}').join('.');
   var proto = b[p + 9], q = p + ihl;
+  ipProtocol = proto;
   final end = (p + total).clamp(q, b.length).toInt();
   final frag = _be16(b, p + 6);
   if ((frag & 0x1fff) != 0) {
@@ -461,6 +474,7 @@ CaptureDecodedPacket _decodeV6(
   String dm,
   _PacketFactory r,
 ) {
+  int? ipProtocol;
   CaptureDecodedPacket out(
     String proto,
     String s,
@@ -482,6 +496,7 @@ CaptureDecodedPacket _decodeV6(
     type,
     s == sm && d == dm ? null : s,
     s == sm && d == dm ? null : d,
+    ipProtocol,
   );
   if (b.length < p + 40 || b[p] >> 4 != 6) {
     return r(
@@ -536,6 +551,7 @@ CaptureDecodedPacket _decodeV6(
   if (depth >= 8) {
     return out('IPv6', s, d, 'IPv6 extension chain limit');
   }
+  ipProtocol = nh;
   return _decodeTransport(b, q, end, nh, s, d, out, {
     'hopLimit': '${b[p + 7]}',
   });

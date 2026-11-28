@@ -197,6 +197,9 @@ void main() {
     expect(decoded.sourcePort, 1234);
     expect(decoded.destinationPort, 53);
     expect(decoded.sourceAddress, '10.0.0.1');
+    expect(decoded.sourceMac, '00:00:00:00:00:00');
+    expect(decoded.destinationMac, '00:00:00:00:00:00');
+    expect(decoded.ipProtocol, 17);
     expect(rec.originalLength, frame.length + 10);
   });
 
@@ -389,6 +392,9 @@ void main() {
     expect(decoded.details['acknowledgment'], '2');
     expect(decoded.details['window'], '4096');
     expect(decoded.details['ttl'], '64');
+    expect(decoded.sourceMac, '00:00:00:00:00:00');
+    expect(decoded.destinationMac, '00:00:00:00:00:00');
+    expect(decoded.ipProtocol, 6);
   });
 
   test('noninitial IPv4 fragments do not expose transport ports', () {
@@ -437,6 +443,100 @@ void main() {
     );
     expect(decoded.protocol, 'IPv4');
     expect(decoded.sourcePort, isNull);
+  });
+
+  test('exposes IPv6 terminal protocol, unknown protocol, and partial Ethernet MACs', () {
+    final ipv6 = <int>[
+      ...List<int>.filled(12, 0),
+      0x86,
+      0xdd,
+      0x60,
+      0,
+      0,
+      0,
+      0,
+      16,
+      60,
+      64,
+      ...List<int>.filled(32, 0),
+      17,
+      0,
+      ...List<int>.filled(6, 0),
+      0x12,
+      0x34,
+      0,
+      53,
+      0,
+      8,
+      0,
+      0,
+    ];
+    final decoded = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 1,
+        timestampUs: 0,
+        originalLength: ipv6.length,
+        direction: 0,
+        truncated: false,
+        bytes: Uint8List.fromList(ipv6),
+      ),
+    );
+    expect(decoded.protocol, 'UDP');
+    expect(decoded.ipProtocol, 17);
+    expect(decoded.sourcePort, 0x1234);
+    expect(decoded.sourceMac, '00:00:00:00:00:00');
+
+    final unknown = <int>[
+      ...List<int>.filled(12, 0),
+      0x08,
+      0x00,
+      0x45,
+      0,
+      0,
+      20,
+      0,
+      0,
+      0,
+      0,
+      64,
+      47,
+      0,
+      0,
+      192,
+      0,
+      2,
+      1,
+      192,
+      0,
+      2,
+      2,
+    ];
+    final unknownDecoded = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 2,
+        timestampUs: 0,
+        originalLength: unknown.length,
+        direction: 0,
+        truncated: false,
+        bytes: Uint8List.fromList(unknown),
+      ),
+    );
+    expect(unknownDecoded.protocol, 'IP');
+    expect(unknownDecoded.ipProtocol, 47);
+
+    final short = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 3,
+        timestampUs: 0,
+        originalLength: 14,
+        direction: 0,
+        truncated: false,
+        bytes: Uint8List.fromList(List<int>.filled(8, 0)),
+      ),
+    );
+    expect(short.destinationMac, '00:00:00:00:00:00');
+    expect(short.sourceMac, isNull);
+    expect(short.ipProtocol, isNull);
   });
 
   test(

@@ -245,121 +245,121 @@ class _RouteProbePageState extends State<RouteProbePage> {
         _connected && !_pingRunning && !_mtrRunning && !_otherProbeActive;
 
     return SafeArea(
-        top: true,
-        // The native tab bar sits below this page, so don't add the
-        // home-indicator inset a second time.
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
-          children: [
-            _ProbePanel(
-              title: 'MTR',
-              icon: CupertinoIcons.chart_bar,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _destinationPicker(),
-                  if (widget.client.errorMessage != null) ...[
-                    const SizedBox(height: 8),
-                    _HintText(text: widget.client.errorMessage!, isError: true),
-                  ],
-                  if (_destination == _Destination.custom) ...[
-                    const SizedBox(height: 12),
-                    CupertinoTextField(
-                      controller: _customHostController,
-                      enabled: !_pingRunning && !_mtrRunning,
-                      placeholder: 'IPv4 address or DNS hostname',
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      maxLength: 253,
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ],
-                  if (_destination == _Destination.gateway &&
-                      selectedHost == null) ...[
-                    const SizedBox(height: 8),
-                    const _HintText(
-                      text: 'Gateway unavailable; connect to a tester with an IPv4 lease.',
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  CNButton(
-                    label: _mtrRunning ? 'Stop MTR' : 'Start MTR',
-                    config: const CNButtonConfig(style: CNButtonStyle.filled),
-                    onPressed: _mtrRunning
-                        ? () => unawaited(_stopMtr())
-                        : canStart && selectedHost != null
-                        ? () => unawaited(_startMtr())
-                        : null,
-                  ),
-                  if (_mtrRunning || _mtrStats.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    if (_mtrStats.isEmpty)
-                      const _HintText(text: 'Waiting for the first MTR round…')
-                    else
-                      _mtrTable(),
-                  ],
-                  if (!_connected) ...[
-                    const SizedBox(height: 8),
-                    const _HintText(
-                      text: 'Connect to a tester to run route probes.',
-                    ),
-                  ] else if (_otherProbeActive) ...[
-                    const SizedBox(height: 8),
-                    const _HintText(
-                      text: 'A route probe is already active on the tester.',
-                    ),
-                  ],
+      top: true,
+      // The native tab bar sits below this page, so don't add the
+      // home-indicator inset a second time.
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
+        children: [
+          _ProbePanel(
+            title: 'MTR',
+            icon: CupertinoIcons.chart_bar,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _destinationPicker(),
+                if (widget.client.errorMessage != null) ...[
+                  const SizedBox(height: 8),
+                  _HintText(text: widget.client.errorMessage!, isError: true),
                 ],
-              ),
+                if (_destination == _Destination.custom) ...[
+                  const SizedBox(height: 12),
+                  CupertinoTextField(
+                    controller: _customHostController,
+                    enabled: !_pingRunning && !_mtrRunning,
+                    placeholder: 'IPv4 address or DNS hostname',
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    maxLength: 253,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ],
+                if (_destination == _Destination.gateway &&
+                    selectedHost == null) ...[
+                  const SizedBox(height: 8),
+                  const _HintText(
+                    text: 'Gateway unavailable; connect to a tester with an IPv4 lease.',
+                  ),
+                ],
+                const SizedBox(height: 12),
+                CNButton(
+                  label: _mtrRunning ? 'Stop MTR' : 'Start MTR',
+                  config: const CNButtonConfig(style: CNButtonStyle.filled),
+                  onPressed: _mtrRunning
+                      ? () => unawaited(_stopMtr())
+                      : canStart && selectedHost != null
+                      ? () => unawaited(_startMtr())
+                      : null,
+                ),
+                if (_mtrRunning || _mtrStats.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  if (_mtrStats.isEmpty)
+                    const _HintText(text: 'Waiting for the first MTR round…')
+                  else
+                    _mtrTable(),
+                ],
+                if (!_connected) ...[
+                  const SizedBox(height: 8),
+                  const _HintText(
+                    text: 'Connect to a tester to run route probes.',
+                  ),
+                ] else if (_otherProbeActive) ...[
+                  const SizedBox(height: 8),
+                  const _HintText(
+                    text: 'A route probe is already active on the tester.',
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 16),
-            _ProbePanel(
-              title: 'Ping',
-              icon: CupertinoIcons.waveform_path_ecg,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    selectedHost == null
-                        ? 'Select an available destination above.'
-                        : 'Continuous ping to $selectedHost',
-                    style: CupertinoTheme.of(context).textTheme.textStyle
-                        .copyWith(
-                          color: CupertinoColors.secondaryLabel.resolveFrom(
-                            context,
-                          ),
+          ),
+          const SizedBox(height: 16),
+          _ProbePanel(
+            title: 'Ping',
+            icon: CupertinoIcons.waveform_path_ecg,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  selectedHost == null
+                      ? 'Select an available destination above.'
+                      : 'Continuous ping to $selectedHost',
+                  style: CupertinoTheme.of(context).textTheme.textStyle
+                      .copyWith(
+                        color: CupertinoColors.secondaryLabel.resolveFrom(
+                          context,
                         ),
-                  ),
+                      ),
+                ),
+                const SizedBox(height: 12),
+                CNButton(
+                  label: _pingRunning
+                      ? _stopPingAfterResult
+                            ? 'Stopping after current ping'
+                            : 'Stop ping'
+                      : 'Start continuous ping',
+                  config: const CNButtonConfig(style: CNButtonStyle.filled),
+                  onPressed: _pingRunning
+                      ? _stopPing
+                      : canStart && selectedHost != null
+                      ? () => unawaited(_startPing())
+                      : null,
+                ),
+                if (_pingStats.sent > 0) ...[
+                  const SizedBox(height: 14),
+                  _pingSummary(),
+                  const SizedBox(height: 8),
+                  for (final result in _pingHistory) _pingRow(result),
+                ] else if (_pingRunning) ...[
                   const SizedBox(height: 12),
-                  CNButton(
-                    label: _pingRunning
-                        ? _stopPingAfterResult
-                              ? 'Stopping after current ping'
-                              : 'Stop ping'
-                        : 'Start continuous ping',
-                    config: const CNButtonConfig(style: CNButtonStyle.filled),
-                    onPressed: _pingRunning
-                        ? _stopPing
-                        : canStart && selectedHost != null
-                        ? () => unawaited(_startPing())
-                        : null,
-                  ),
-                  if (_pingStats.sent > 0) ...[
-                    const SizedBox(height: 14),
-                    _pingSummary(),
-                    const SizedBox(height: 8),
-                    for (final result in _pingHistory) _pingRow(result),
-                  ] else if (_pingRunning) ...[
-                    const SizedBox(height: 12),
-                    const _HintText(text: 'Waiting for the first ping result…'),
-                  ]
+                  const _HintText(text: 'Waiting for the first ping result…'),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _destinationPicker() {
@@ -367,6 +367,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
     return CNSegmentedControl(
       labels: const ['Gateway', '1.1.1.1', 'google.com', 'Custom'],
       selectedIndex: _destination.index,
+      height: 52,
       enabled: enabled,
       onValueChanged: (index) =>
           setState(() => _destination = _Destination.values[index]),
@@ -375,7 +376,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
 
   Widget _pingSummary() {
     return Text(
-      '${_pingStats.received}/${_pingStats.sent} sent/rcvd · '
+      '${_pingStats.received}/${_pingStats.sent} received · '
       '${_pingStats.lossPercent.toStringAsFixed(1)}% loss · '
       'min/avg/max = '
       '${_formatMs(_pingStats.minimum)}/${_formatMs(_pingStats.average)}/${_formatMs(_pingStats.maximum)} ms',
@@ -389,7 +390,9 @@ class _RouteProbePageState extends State<RouteProbePage> {
   }
 
   Widget _pingRow(_PingResult result) {
-    final rtt = result.rttMs == null ? result.status : _formatMs(result.rttMs);
+    final resultText = result.rttMs == null
+        ? result.status
+        : '${_formatMs(result.rttMs)} ms';
     final responder = result.responder.isEmpty
         ? _pingHost ?? ''
         : result.responder;
@@ -397,15 +400,15 @@ class _RouteProbePageState extends State<RouteProbePage> {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          Text('[${result.time.toIso8601String().substring(11, 19)}] ',
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-                fontFamily: 'SF Mono',
-                fontSize: 13),
-              ),
+          Text(
+            '[${result.time.toIso8601String().substring(11, 19)}] ',
+            style: CupertinoTheme.of(context).textTheme.textStyle
+                .copyWith(fontFamily: 'SF Mono', fontSize: 13),
+          ),
           Expanded(
             child: Text(
-              '$responder: ',
-              overflow: TextOverflow.ellipsis,
+              '$responder: $resultText',
+              softWrap: true,
               style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
                 fontFamily: 'SF Mono',
                 fontSize: 13,
@@ -413,12 +416,6 @@ class _RouteProbePageState extends State<RouteProbePage> {
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          Text('$rtt ms',
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-                fontFamily: 'SF Mono',
-                fontSize: 13),
-              ),
         ],
       ),
     );
@@ -490,7 +487,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
                 _tableCell(_formatMs(entry.value.average), style),
                 _tableCell(_formatMs(entry.value.minimum), style),
                 _tableCell(_formatMs(entry.value.maximum), style),
-                _tableCell(_formatMs(entry.value.standardDeviation), style)
+                _tableCell(_formatMs(entry.value.standardDeviation), style),
               ],
             ),
         ],

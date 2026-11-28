@@ -10,6 +10,7 @@ import 'package:ethergallop/capture_page.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 void main() {
   testWidgets('capture displays packets, decoded details, and stops on pause', (
@@ -52,10 +53,13 @@ void main() {
     ];
     client.notifyListeners();
     await tester.pump();
-    expect(find.textContaining('1.234 s uptime'), findsOneWidget);
-    await tester.tap(find.textContaining('Incomplete Ethernet header'));
+    await tester.tap(find.byKey(const ValueKey('capture-packet-9')));
     await tester.pumpAndSettle();
-    expect(find.text('Captured bytes (hex)'), findsOneWidget);
+    expect(find.text('Timestamp'), findsOneWidget);
+    expect(find.text('1234000 µs since device boot'), findsOneWidget);
+    await _scrollToCaptureBytes(tester);
+    expect(find.text('Captured bytes'), findsOneWidget);
+    expect(find.text('Hex'), findsOneWidget);
     expect(find.text('Sequence'), findsOneWidget);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
@@ -136,6 +140,166 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('capture rows show decoded MAC, IP, protocol, and direction', (
+    tester,
+  ) async {
+    final client = _captureFixtureClient(packetCount: 1);
+    await _mountCaptureTab(tester, client);
+
+    expect(find.textContaining('Session'), findsNothing);
+    expect(find.textContaining('Queue'), findsNothing);
+    expect(find.textContaining('Batch gaps'), findsNothing);
+    expect(find.textContaining('Record gaps'), findsNothing);
+    expect(find.textContaining('observed'), findsNothing);
+    final row = find.byKey(const ValueKey('capture-packet-1'));
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.textContaining('06:00:00:00:00:01'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.textContaining('02:00:00:00:00:02'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.textContaining('192.0.2.1')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.textContaining('198.51.100.2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.textContaining('IPv4 · TCP (6)')),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: row, matching: find.text('RX')), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Source MAC'), findsOneWidget);
+    expect(find.text('Destination MAC'), findsOneWidget);
+    expect(find.text('Source IP'), findsOneWidget);
+    expect(find.text('Destination IP'), findsOneWidget);
+    expect(find.text('IP protocol'), findsOneWidget);
+    expect(find.text('IP version'), findsOneWidget);
+    expect(find.text('06:00:00:00:00:01'), findsOneWidget);
+    expect(find.text('02:00:00:00:00:02'), findsOneWidget);
+    expect(find.text('192.0.2.1'), findsOneWidget);
+    expect(find.text('198.51.100.2'), findsOneWidget);
+    expect(find.text('TCP (6)'), findsWidgets);
+    expect(find.text('RX'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('capture details switch between hex and ASCII byte views', (
+    tester,
+  ) async {
+    final client = _captureFixtureClient(packetCount: 1);
+    await _mountCaptureTab(tester, client);
+    await tester.tap(find.byKey(const ValueKey('capture-packet-1')));
+    await tester.pumpAndSettle();
+
+    await _scrollToCaptureBytes(tester);
+    expect(find.text('Hex'), findsOneWidget);
+    expect(find.text('ASCII'), findsOneWidget);
+    expect(find.byKey(const ValueKey('capture-byte-view')), findsOneWidget);
+    expect(find.textContaining('02 00 00 00 00 02'), findsOneWidget);
+    await tester.tap(find.text('ASCII'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hi!'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('capture-byte-view')),
+        matching: find.textContaining('......'),
+      ),
+      findsWidgets,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('capture keeps seven packet rows visible above the tab bar', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.viewPadding = const FakeViewPadding(top: 47, bottom: 34);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewPadding);
+    final client = _captureFixtureClient(packetCount: 7);
+    await _mountCaptureTab(tester, client);
+
+    final tabBarRect = tester.getRect(find.byType(CNTabBar));
+    var fullyVisibleRows = 0;
+    for (var sequence = 1; sequence <= 7; sequence++) {
+      final packetRect = tester.getRect(
+        find.byKey(ValueKey('capture-packet-$sequence')),
+      );
+      if (packetRect.top >= 47 && packetRect.bottom <= tabBarRect.top) {
+        fullyVisibleRows++;
+      }
+    }
+    expect(fullyVisibleRows, greaterThanOrEqualTo(6));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('capture details fit narrow dark view with larger text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 780);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final client = _captureFixtureClient(packetCount: 1);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 780),
+          textScaler: TextScaler.linear(1.6),
+          platformBrightness: Brightness.dark,
+        ),
+        child: CupertinoApp(
+          theme: const CupertinoThemeData(brightness: Brightness.dark),
+          home: CupertinoPageScaffold(child: CapturePage(client: client)),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('capture-packet-1')));
+    await tester.pumpAndSettle();
+    await _scrollToCaptureBytes(tester);
+
+    expect(find.text('Packet details'), findsOneWidget);
+    expect(find.byKey(const ValueKey('capture-byte-view')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('capture detail keys contrast against light and dark surfaces', (
+    tester,
+  ) async {
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      final client = _captureFixtureClient(packetCount: 1);
+      await tester.pumpWidget(
+        CupertinoApp(
+          theme: CupertinoThemeData(brightness: brightness),
+          home: CupertinoPageScaffold(child: CapturePage(client: client)),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('capture-packet-1')));
+      await tester.pumpAndSettle();
+      _expectDetailKeyContrast(tester, 'Source MAC', brightness);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows tester dashboard and starts a scan', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
@@ -185,7 +349,8 @@ void main() {
     await tester.tap(find.text('Route'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Ping and MTR'), findsOneWidget);
+    expect(find.text('MTR'), findsOneWidget);
+    expect(find.text('Ping'), findsOneWidget);
     expect(find.text('google.com'), findsOneWidget);
     expect(find.text('Custom'), findsOneWidget);
     await tester.tap(find.text('1.1.1.1'));
@@ -230,6 +395,7 @@ void main() {
     await tester.pump();
     expect(client.pingTargets, ['1.1.1.1', '1.1.1.1']);
     expect(find.textContaining('1/2 received · 50.0% loss'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
     expect(tester.takeException(), isNull);
   });
 
@@ -543,6 +709,150 @@ class _FakeEtherGallopClient extends EtherGallopClient {
   void publishReport(EtherGallopReport report) {
     currentReport = report;
     notifyListeners();
+  }
+}
+
+Future<void> _mountCaptureTab(
+  WidgetTester tester,
+  _FakeEtherGallopClient client,
+) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(390, 844);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+  await tester.pumpWidget(MyApp(client: client));
+  await tester.tap(find.text('Capture'));
+  await tester.pumpAndSettle();
+}
+
+_FakeEtherGallopClient _captureFixtureClient({required int packetCount}) {
+  final client = _FakeEtherGallopClient()
+    .._status = DeviceStatus.connected
+    ..captureSupportedValue = true
+    ..captureStatusValue = const CaptureStatus(
+      active: true,
+      sessionId: 2,
+      observed: 7,
+      queued: 7,
+      overflowDropped: 0,
+      transmitted: 7,
+      transportDiscarded: 0,
+      queueDepth: 0,
+      queueCapacity: 32,
+    );
+  client.captureRecordsValue = [
+    for (var sequence = 1; sequence <= packetCount; sequence++)
+      CaptureRecord(
+        sequence: sequence,
+        timestampUs: sequence * 1000,
+        originalLength: 57,
+        direction: sequence.isOdd ? 0 : 1,
+        truncated: false,
+        bytes: Uint8List.fromList(_sampleIpv4TcpFrame),
+      ),
+  ];
+  return client;
+}
+
+const _sampleIpv4TcpFrame = <int>[
+  0x02,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x02,
+  0x06,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x08,
+  0x00,
+  0x45,
+  0x00,
+  0x00,
+  0x2b,
+  0x00,
+  0x01,
+  0x40,
+  0x00,
+  0x40,
+  0x06,
+  0x00,
+  0x00,
+  0xc0,
+  0x00,
+  0x02,
+  0x01,
+  0xc6,
+  0x33,
+  0x64,
+  0x02,
+  0x30,
+  0x39,
+  0x00,
+  0x50,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x50,
+  0x18,
+  0x20,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x48,
+  0x69,
+  0x21,
+];
+
+Future<void> _scrollToCaptureBytes(WidgetTester tester) async {
+  final detailScroll = find.byKey(const ValueKey('capture-detail-scroll'));
+  await tester.scrollUntilVisible(
+    find.byKey(const ValueKey('capture-byte-view')),
+    120,
+    scrollable: find.descendant(
+      of: detailScroll,
+      matching: find.byType(Scrollable),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void _expectDetailKeyContrast(
+  WidgetTester tester,
+  String label,
+  Brightness brightness,
+) {
+  final labelFinder = find.text(label);
+  final foreground = tester.widget<Text>(labelFinder).style!.color!;
+  final cardFinder = find
+      .ancestor(of: labelFinder, matching: find.byType(DecoratedBox))
+      .first;
+  final decoration = tester.widget<DecoratedBox>(cardFinder).decoration;
+  expect(decoration, isA<BoxDecoration>());
+  final background = (decoration as BoxDecoration).color;
+  expect(background, isNotNull);
+  final resolvedBackground = background!;
+  final resolvedForeground = foreground;
+  expect(
+    (resolvedBackground.computeLuminance() -
+            resolvedForeground.computeLuminance())
+        .abs(),
+    greaterThan(0.18),
+  );
+  if (brightness == Brightness.dark) {
+    expect(resolvedBackground.computeLuminance(), lessThan(0.1));
+  } else {
+    expect(resolvedBackground.computeLuminance(), greaterThan(0.85));
   }
 }
 
