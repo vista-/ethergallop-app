@@ -97,11 +97,16 @@ class CaptureFilter {
         'icmpv6',
         'tcp',
         'udp',
+        'mdns',
+        'lldp',
+        'cdp',
         'ip',
         'ipv6',
       }.contains(field)) {
         return (r, p) =>
             p.protocol.toLowerCase() == field ||
+            (field == 'udp' && p.ipProtocol == 17) ||
+            (field == 'mdns' && p.protocol.toLowerCase() == 'mdns') ||
             (field == 'ip' && p.ipVersion == 4) ||
             (field == 'ipv6' && p.ipVersion == 6);
       }
@@ -138,7 +143,8 @@ class CaptureFilter {
           throw const FormatException('Port must be between 0 and 65535');
         }
         return (r, p) =>
-            p.protocol == (field.startsWith('tcp.') ? 'TCP' : 'UDP') &&
+            (p.protocol == (field.startsWith('tcp.') ? 'TCP' : 'UDP') ||
+                (field.startsWith('udp.') && p.ipProtocol == 17)) &&
             (p.sourcePort == port || p.destinationPort == port);
       }
       final ipv6 = field.startsWith('ipv6.');

@@ -59,6 +59,71 @@ List<int> record(
   return out;
 }
 
+Uint8List ipv4UdpFrame(int sourcePort, int destinationPort, List<int> payload) {
+  final udpLength = 8 + payload.length, ipLength = 20 + udpLength;
+  return Uint8List.fromList([
+    ...List<int>.filled(12, 0),
+    0x08,
+    0x00,
+    0x45,
+    0,
+    ipLength >> 8,
+    ipLength & 255,
+    0,
+    0,
+    0,
+    0,
+    64,
+    17,
+    0,
+    0,
+    192,
+    0,
+    2,
+    1,
+    192,
+    0,
+    2,
+    2,
+    sourcePort >> 8,
+    sourcePort & 255,
+    destinationPort >> 8,
+    destinationPort & 255,
+    udpLength >> 8,
+    udpLength & 255,
+    0,
+    0,
+    ...payload,
+  ]);
+}
+
+Uint8List ipv6UdpFrame(int sourcePort, int destinationPort, List<int> payload) {
+  final udpLength = 8 + payload.length;
+  return Uint8List.fromList([
+    ...List<int>.filled(12, 0),
+    0x86,
+    0xdd,
+    0x60,
+    0,
+    0,
+    0,
+    udpLength >> 8,
+    udpLength & 255,
+    17,
+    64,
+    ...List<int>.filled(32, 0),
+    sourcePort >> 8,
+    sourcePort & 255,
+    destinationPort >> 8,
+    destinationPort & 255,
+    udpLength >> 8,
+    udpLength & 255,
+    0,
+    0,
+    ...payload,
+  ]);
+}
+
 void main() {
   test('status validates exact length, version, and active value', () {
     final bytes = Uint8List(32)
@@ -203,6 +268,176 @@ void main() {
     expect(rec.originalLength, frame.length + 10);
   });
 
+  test('decodes bounded mDNS query fields', () {
+    final dns = <int>[
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      8,
+      95,
+      115,
+      101,
+      114,
+      118,
+      105,
+      99,
+      101,
+      4,
+      95,
+      116,
+      99,
+      112,
+      5,
+      108,
+      111,
+      99,
+      97,
+      108,
+      0,
+      0,
+      12,
+      0,
+      1,
+    ];
+    final frame = ipv4UdpFrame(5353, 5353, dns);
+    final decoded = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 1,
+        timestampUs: 0,
+        originalLength: frame.length,
+        direction: 0,
+        truncated: false,
+        bytes: frame,
+      ),
+    );
+    expect(decoded.protocol, 'mDNS');
+    expect(decoded.networkLayer, 'IPv4');
+    expect(decoded.summary, contains('Query'));
+    expect(decoded.details['question1'], contains('_service._tcp.local PTR'));
+    expect(decoded.networkLayer, 'IPv4');
+  });
+
+  test('decodes bounded SSDP start line and headers over IPv4 and IPv6', () {
+    final payload =
+        'M-SEARCH * HTTP/1.1\r\nMAN: "ssdp:discover"\r\nST: ssdp:all\r\n\r\n';
+    for (final frame in [
+      ipv4UdpFrame(49152, 1900, payload.codeUnits),
+      ipv6UdpFrame(49152, 1900, payload.codeUnits),
+    ]) {
+      final packet = decodeCapturePacket(
+        CaptureRecord(
+          sequence: 1,
+          timestampUs: 0,
+          originalLength: frame.length,
+          direction: 0,
+          truncated: false,
+          bytes: frame,
+        ),
+      );
+      expect(packet.protocol, 'SSDP');
+      expect(packet.details['startLine'], 'M-SEARCH * HTTP/1.1');
+      expect(packet.details['man'], '"ssdp:discover"');
+      expect(packet.details['st'], 'ssdp:all');
+      expect(packet.sourcePort, 49152);
+    }
+    final partial = ipv4UdpFrame(
+      1900,
+      49152,
+      'NOTIFY * HTTP/1.1\r\nNT: urn:device'.codeUnits,
+    );
+    final packet = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 2,
+        timestampUs: 0,
+        originalLength: partial.length,
+        direction: 0,
+        truncated: false,
+        bytes: partial,
+      ),
+    );
+    expect(packet.protocol, 'SSDP');
+    expect(packet.summary, contains('incomplete'));
+    expect(packet.details, isNot(contains('nt')));
+  });
+
+  test('decodes IGMPv3 query and rejects fragmented or truncated messages', () {
+    final payload = [0x11, 100, 0, 0, 239, 1, 2, 3, 0, 0, 0, 0];
+    final ip = [
+      0x45,
+      0,
+      0,
+      32,
+      0,
+      1,
+      0,
+      0,
+      1,
+      2,
+      0,
+      0,
+      192,
+      0,
+      2,
+      1,
+      224,
+      0,
+      0,
+      1,
+      ...payload,
+    ];
+    final frame = Uint8List.fromList([...List<int>.filled(12, 0), 8, 0, ...ip]);
+    final packet = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 1,
+        timestampUs: 0,
+        originalLength: frame.length,
+        direction: 0,
+        truncated: false,
+        bytes: frame,
+      ),
+    );
+    expect(packet.protocol, 'IGMP');
+    expect(packet.summary, contains('v3'));
+    expect(packet.details['groupAddress'], '239.1.2.3');
+    expect(packet.details['maxResponseCode'], '100');
+
+    final truncated = Uint8List.fromList(frame.sublist(0, frame.length - 1));
+    final bad = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 2,
+        timestampUs: 0,
+        originalLength: frame.length,
+        direction: 0,
+        truncated: true,
+        bytes: truncated,
+      ),
+    );
+    expect(bad.protocol, 'IGMP');
+    expect(bad.summary, contains('Incomplete'));
+
+    final fragmented = Uint8List.fromList(frame)..[20] = 0x20;
+    final frag = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 3,
+        timestampUs: 0,
+        originalLength: frame.length,
+        direction: 0,
+        truncated: false,
+        bytes: fragmented,
+      ),
+    );
+    expect(frag.summary, 'IPv4 fragment');
+  });
+
   test(
     'MTU 23 four-byte fragments assemble; incomplete Ethernet stays visible',
     () {
@@ -268,6 +503,7 @@ void main() {
       );
       var decoded = decodeCapturePacket(packet());
       expect(decoded.protocol, 'UDP');
+      expect(decoded.networkLayer, 'IPv6');
       expect(decoded.sourcePort, 8080);
       expect(decoded.destinationAddress, '0:0:0:0:0:0:0:2');
       frame[18] = 0;
@@ -328,6 +564,7 @@ void main() {
       ),
     );
     expect(arpDecoded.protocol, 'ARP');
+    expect(arpDecoded.networkLayer, 'Ethernet');
     expect(arpDecoded.sourceAddress, '192.0.2.1');
     expect(arpDecoded.destinationAddress, '192.0.2.2');
     final tcp = <int>[
@@ -395,6 +632,539 @@ void main() {
     expect(decoded.sourceMac, '00:00:00:00:00:00');
     expect(decoded.destinationMac, '00:00:00:00:00:00');
     expect(decoded.ipProtocol, 6);
+    expect(decoded.details['flags'], 'ACK, SYN (0x012)');
+  });
+
+  test('labels unknown IP protocols with hex and bounds DHCP details', () {
+    expect(captureIpProtocolLabel(47), 'GRE (0x2f)');
+    expect(captureIpProtocolLabel(222), 'Unknown (0xde)');
+    final truncated = ipv4UdpFrame(68, 67, List<int>.filled(214, 0));
+    final decoded = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 1,
+        timestampUs: 0,
+        originalLength: 300,
+        direction: 0,
+        truncated: true,
+        bytes: truncated,
+      ),
+    );
+    expect(decoded.protocol, 'DHCPv4');
+    expect(decoded.summary, contains('DHCPv4'));
+    expect(decoded.details['options'], contains('Not captured'));
+    expect(decoded.details['messageType'], contains('Not captured'));
+  });
+
+  test('decodes DHCPv6 status option and marks truncated option values', () {
+    final good = ipv6UdpFrame(547, 546, [
+      7,
+      0x12,
+      0x34,
+      0x56,
+      0,
+      13,
+      0,
+      2,
+      0,
+      0,
+    ]);
+    final decoded = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 1,
+        timestampUs: 0,
+        originalLength: good.length,
+        direction: 0,
+        truncated: false,
+        bytes: good,
+      ),
+    );
+    expect(decoded.protocol, 'DHCPv6');
+    expect(decoded.summary, contains('Reply'));
+    expect(decoded.details['statusCode'], 'Success (0, 0x0000)');
+    expect(decoded.details['options'], 'Status Code (0x000d)');
+
+    final short = ipv6UdpFrame(547, 546, [7, 0, 0, 1, 0, 13, 0, 4, 0]);
+    final partial = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 2,
+        timestampUs: 0,
+        originalLength: short.length,
+        direction: 0,
+        truncated: true,
+        bytes: short,
+      ),
+    );
+    expect(partial.details['options'], contains('value truncated'));
+  });
+
+  test('DHCPv4 and DHCPv6 relay prefixes never read past captured bytes', () {
+    final v4 = ipv4UdpFrame(67, 68, [
+      2,
+      1,
+      6,
+      0,
+      0,
+      0,
+      0,
+      1,
+      ...List<int>.filled(228, 0),
+      0x63,
+      0x82,
+      0x53,
+      0x63,
+      53,
+      1,
+      2,
+      255,
+    ]);
+    final v6 = ipv6UdpFrame(547, 547, [
+      12,
+      1,
+      ...List<int>.filled(32, 0),
+      0,
+      13,
+      0,
+      2,
+      0,
+      0,
+    ]);
+    for (final frame in [v4, v6]) {
+      for (var length = 0; length <= frame.length; length++) {
+        expect(
+          () => decodeCapturePacket(
+            CaptureRecord(
+              sequence: length,
+              timestampUs: 0,
+              originalLength: frame.length,
+              direction: 0,
+              truncated: false,
+              bytes: Uint8List.sublistView(frame, 0, length),
+            ),
+          ),
+          returnsNormally,
+        );
+      }
+    }
+  });
+
+  test(
+    'decodes common network control protocols and preserves stacked VLANs',
+    () {
+      CaptureDecodedPacket decode(List<int> bytes) => decodeCapturePacket(
+        CaptureRecord(
+          sequence: 1,
+          timestampUs: 0,
+          originalLength: bytes.length,
+          direction: 0,
+          truncated: false,
+          bytes: Uint8List.fromList(bytes),
+        ),
+      );
+      List<int> tlv(int type, List<int> value) => [
+        ((type << 9) | value.length) >> 8,
+        (type << 9) & 255 | value.length,
+        ...value,
+      ];
+      List<int> ethernetLength(List<int> payload) => [
+        ...List<int>.filled(12, 0),
+        payload.length >> 8,
+        payload.length & 255,
+        ...payload,
+      ];
+
+      final lldp = decode([
+        ...List<int>.filled(12, 0),
+        0x88,
+        0xcc,
+        ...tlv(1, [4, 0, 1, 2, 3, 4, 5]),
+        ...tlv(2, [5, 101, 116, 104, 48]),
+        ...tlv(3, [0, 120]),
+        ...tlv(5, [115, 119, 49]),
+        ...tlv(0, []),
+      ]);
+      expect(lldp.protocol, 'LLDP');
+      expect(lldp.networkLayer, 'Ethernet');
+      expect(lldp.details['chassisId'], contains('00:01:02:03:04:05'));
+      expect(lldp.details['portId'], contains('eth0'));
+      expect(lldp.details['ttl'], '120 seconds');
+      expect(lldp.details['systemName'], 'sw1');
+
+      final cdpPayload = [
+        0xaa,
+        0xaa,
+        3,
+        0,
+        0,
+        0x0c,
+        0x20,
+        0,
+        2,
+        180,
+        0,
+        0,
+        0,
+        1,
+        0,
+        8,
+        100,
+        101,
+        118,
+        49,
+        0,
+        3,
+        0,
+        8,
+        101,
+        116,
+        104,
+        48,
+        0,
+        6,
+        0,
+        9,
+        73,
+        79,
+        83,
+        45,
+        88,
+      ];
+      final cdp = decode(ethernetLength(cdpPayload));
+      expect(cdp.protocol, 'CDP');
+      expect(cdp.details['version'], contains('0x02'));
+      expect(cdp.details['deviceId'], 'dev1');
+      expect(cdp.details['portId'], 'eth0');
+      expect(cdp.details['platform'], 'IOS-X');
+
+      final isisPdu = [
+        0x83,
+        27,
+        1,
+        0,
+        15,
+        1,
+        0,
+        0,
+        1,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        0,
+        30,
+        0,
+        27,
+        0,
+        ...List<int>.filled(7, 0),
+      ];
+      final isis = decode(ethernetLength([0xfe, 0xfe, 3, ...isisPdu]));
+      expect(isis.protocol, 'IS-IS');
+      expect(isis.networkLayer, 'ISO');
+      expect(isis.details['systemId'], '01:02:03:04:05:06');
+      expect(isis.details['pduType'], contains('0x0f'));
+
+      final stpBpdu = List<int>.filled(35, 0)
+        ..[2] = 2
+        ..[3] = 2
+        ..[4] = 0x29
+        ..[5] = 0x80
+        ..[16] = 1
+        ..[17] = 0x80
+        ..[25] = 0x80;
+      final rstp = decode(ethernetLength([0x42, 0x42, 3, ...stpBpdu, 0]));
+      expect(rstp.protocol, 'RSTP');
+      expect(rstp.details['version'], contains('0x02'));
+      expect(rstp.details['bpduType'], contains('0x02'));
+      expect(rstp.details['flags'], contains('Port Role Root'));
+      expect(rstp.details['rootPathCost'], '1');
+
+      final ospf = decode([
+        ...List<int>.filled(12, 0),
+        0x08,
+        0,
+        0x45,
+        0,
+        0,
+        44,
+        0,
+        0,
+        0,
+        0,
+        64,
+        89,
+        0,
+        0,
+        192,
+        0,
+        2,
+        1,
+        192,
+        0,
+        2,
+        2,
+        2,
+        1,
+        0,
+        24,
+        1,
+        2,
+        3,
+        4,
+        0,
+        0,
+        0,
+        1,
+        ...List<int>.filled(12, 0),
+      ]);
+      expect(ospf.protocol, 'OSPF');
+      expect(ospf.ipProtocol, 89);
+      expect(ospf.sourceAddress, '192.0.2.1');
+      expect(ospf.details['version'], contains('OSPFv2'));
+      expect(ospf.details['routerId'], '1.2.3.4');
+
+      final stacked = decode([
+        ...List<int>.filled(12, 0),
+        0x88,
+        0xa8,
+        0x00,
+        0x07,
+        0x81,
+        0x00,
+        0x00,
+        0x2a,
+        0x08,
+        0x06,
+        0,
+        1,
+        8,
+        0,
+        6,
+        4,
+        0,
+        1,
+        ...List<int>.filled(6, 0),
+        192,
+        0,
+        2,
+        1,
+        ...List<int>.filled(6, 0),
+        192,
+        0,
+        2,
+        2,
+      ]);
+      expect(stacked.protocol, 'ARP');
+      expect(stacked.networkLayer, 'Ethernet');
+      expect(stacked.vlanIds, [7, 42]);
+      expect(() => stacked.vlanIds.add(9), throwsUnsupportedError);
+
+      final paddedCdp = decode([...ethernetLength(cdpPayload), 0, 1, 0, 4]);
+      expect(paddedCdp.protocol, 'CDP');
+      expect(paddedCdp.details['deviceId'], 'dev1');
+
+      final stp = decode(
+        ethernetLength([0x42, 0x42, 3, ...List<int>.filled(35, 0)]),
+      );
+      expect(stp.protocol, 'STP');
+      final tcn = decode(ethernetLength([0x42, 0x42, 3, 0, 0, 0, 0x80]));
+      expect(tcn.protocol, 'STP');
+      expect(tcn.summary, contains('Topology Change'));
+
+      final mstBpdu = List<int>.filled(102, 0)
+        ..[2] = 3
+        ..[3] = 2
+        ..[4] = 0x42
+        ..[35] = 0
+        ..[36] = 0
+        ..[37] = 64;
+      final mstp = decode(ethernetLength([0x42, 0x42, 3, ...mstBpdu]));
+      expect(mstp.protocol, 'MSTP');
+      expect(mstp.details['version3Length'], '64');
+
+      final ospf3 = decode([
+        ...List<int>.filled(12, 0),
+        0x86,
+        0xdd,
+        0x60,
+        0,
+        0,
+        0,
+        0,
+        16,
+        89,
+        64,
+        ...List<int>.filled(32, 0),
+        3,
+        1,
+        0,
+        16,
+        1,
+        2,
+        3,
+        4,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        7,
+        0,
+      ]);
+      expect(ospf3.protocol, 'OSPF');
+      expect(ospf3.ipProtocol, 89);
+      expect(ospf3.details['version'], contains('OSPFv3'));
+      expect(ospf3.details['instanceId'], '7');
+
+      final partialTci = decode([
+        ...List<int>.filled(12, 0),
+        0x81,
+        0,
+        0x0a,
+        0x07,
+      ]);
+      expect(partialTci.protocol, 'VLAN');
+      expect(partialTci.vlanIds, [0x0a07]);
+    },
+  );
+
+  test('network protocol prefixes and malformed TLVs remain bounded', () {
+    final full = <List<int>>[
+      [
+        ...List<int>.filled(12, 0),
+        0x88,
+        0xcc,
+        0x02,
+        0x07,
+        4,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        0x04,
+        0x05,
+        5,
+        101,
+        116,
+        104,
+        48,
+        0x06,
+        0x02,
+        0,
+        60,
+        0x0a,
+        0x03,
+        115,
+        119,
+        49,
+        0,
+        0,
+      ],
+      [
+        ...List<int>.filled(12, 0),
+        0,
+        15,
+        0xaa,
+        0xaa,
+        3,
+        0,
+        0,
+        0x0c,
+        0x20,
+        0,
+        2,
+        60,
+        0,
+        0,
+        0,
+        1,
+        0,
+        9,
+        100,
+      ],
+      [
+        ...List<int>.filled(12, 0),
+        0,
+        11,
+        0xfe,
+        0xfe,
+        3,
+        0x83,
+        8,
+        1,
+        0,
+        15,
+        1,
+        0,
+        0,
+      ],
+      [...List<int>.filled(12, 0), 0, 7, 0x42, 0x42, 3, 0, 0, 0x80],
+    ];
+    for (final frame in full) {
+      for (var n = 0; n <= frame.length; n++) {
+        expect(
+          () => decodeCapturePacket(
+            CaptureRecord(
+              sequence: n,
+              timestampUs: 0,
+              originalLength: frame.length,
+              direction: 0,
+              truncated: false,
+              bytes: Uint8List.fromList(frame.sublist(0, n)),
+            ),
+          ),
+          returnsNormally,
+        );
+      }
+    }
+    final malformedLldp = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 1,
+        timestampUs: 0,
+        originalLength: 18,
+        direction: 0,
+        truncated: false,
+        bytes: Uint8List.fromList([
+          ...List<int>.filled(12, 0),
+          0x88,
+          0xcc,
+          0x02,
+          0x07,
+          4,
+          0,
+          1,
+        ]),
+      ),
+    );
+    expect(malformedLldp.protocol, 'LLDP');
+    expect(malformedLldp.summary, contains('incomplete'));
+
+    final malformedNetworkId = decodeCapturePacket(
+      CaptureRecord(
+        sequence: 2,
+        timestampUs: 0,
+        originalLength: 23,
+        direction: 0,
+        truncated: false,
+        bytes: Uint8List.fromList([
+          ...List<int>.filled(12, 0),
+          0x88,
+          0xcc,
+          0x0a,
+          0x05,
+          5,
+          1,
+          192,
+          0,
+          2,
+        ]),
+      ),
+    );
+    expect(malformedNetworkId.protocol, 'LLDP');
+    expect(malformedNetworkId.summary, contains('incomplete'));
   });
 
   test('noninitial IPv4 fragments do not expose transport ports', () {

@@ -71,6 +71,68 @@ void main() {
     );
   });
 
+  test('UDP filters include mDNS protocol packets', () {
+    const mdns = CaptureDecodedPacket(
+      protocol: 'mDNS',
+      source: 'a',
+      destination: 'b',
+      summary: '',
+      details: {},
+      sourcePort: 5353,
+      destinationPort: 5353,
+      ipVersion: 4,
+      ipProtocol: 17,
+    );
+    expect(CaptureFilter.parse('udp && mdns').matches(record, mdns), isTrue);
+    expect(
+      CaptureFilter.parse('udp.port == 5353').matches(record, mdns),
+      isTrue,
+    );
+  });
+
+  test('LLDP and CDP protocol filters match only their protocol labels', () {
+    const lldp = CaptureDecodedPacket(
+      protocol: 'LLDP',
+      source: 'a',
+      destination: 'b',
+      summary: '',
+      details: {},
+    );
+    const cdp = CaptureDecodedPacket(
+      protocol: 'CDP',
+      source: 'a',
+      destination: 'b',
+      summary: '',
+      details: {},
+    );
+    const arp = CaptureDecodedPacket(
+      protocol: 'ARP',
+      source: 'a',
+      destination: 'b',
+      summary: '',
+      details: {},
+    );
+    final discovery = CaptureFilter.parse('lldp || cdp');
+
+    expect(discovery.matches(record, lldp), isTrue);
+    expect(discovery.matches(record, cdp), isTrue);
+    expect(discovery.matches(record, arp), isFalse);
+  });
+
+  test('UDP filter matches SSDP and DHCP labels by IP protocol number', () {
+    for (final label in ['SSDP', 'DHCPv4', 'DHCPv6']) {
+      final packet = CaptureDecodedPacket(
+        protocol: label,
+        source: 'a',
+        destination: 'b',
+        summary: '',
+        details: const {},
+        ipProtocol: 17,
+      );
+      expect(CaptureFilter.parse('udp').matches(record, packet), isTrue);
+    }
+  });
+
   test(
     'rejects unsupported syntax and malformed comparisons at parse time',
     () {

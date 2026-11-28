@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'capture.dart';
 import 'capture_filter.dart';
@@ -114,110 +113,155 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 7),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: CupertinoColors.secondarySystemGroupedBackground
+                        .resolveFrom(context),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Packet capture',
-                            style: CupertinoTheme.of(context)
-                                .textTheme
-                                .navTitleTextStyle,
-                          ),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          runSpacing: 4,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  CupertinoIcons.dot_radiowaves_left_right,
+                                  size: 18,
+                                  color: CupertinoColors.secondaryLabel
+                                      .resolveFrom(context),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    'Packet capture',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: CupertinoTheme.of(context)
+                                        .textTheme
+                                        .navTitleTextStyle,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            _StatusPill(active: active, connected: connected),
+                          ],
                         ),
-                        _StatusPill(active: active, connected: connected),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: CupertinoSearchTextField(
-                            controller: _filterController,
-                            placeholder: 'Display filter',
-                            onChanged: _setFilter,
-                          ),
+                        const SizedBox(height: 8),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final compact = constraints.maxWidth < 290;
+                            return Row(
+                              children: [
+                                Expanded(
+                                  child: CupertinoSearchTextField(
+                                    controller: _filterController,
+                                    placeholder: 'Display filter',
+                                    onChanged: _setFilter,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                CupertinoButton(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: compact ? 4 : 8,
+                                    vertical: 5,
+                                  ),
+                                  onPressed: () => _showPresets(context),
+                                  child: compact
+                                      ? Semantics(
+                                          label: 'Display filter presets',
+                                          button: true,
+                                          child: const Icon(
+                                            CupertinoIcons.slider_horizontal_3,
+                                          ),
+                                        )
+                                      : const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text('Presets'),
+                                            SizedBox(width: 3),
+                                            Icon(
+                                              CupertinoIcons.chevron_down,
+                                              size: 12,
+                                            ),
+                                          ],
+                                        ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
-                        const SizedBox(width: 6),
-                        CupertinoButton.filled(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 7,
+                        if (_filterError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              _filterError!,
+                              style: const TextStyle(
+                                color: CupertinoColors.systemRed,
+                                fontSize: 12,
+                              ),
+                            ),
                           ),
-                          onPressed: () => _showPresets(context),
-                          child: const Text('Presets'),
-                        ),
-                      ],
-                    ),
-                    if (_filterError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Text(
-                          _filterError!,
-                          style: const TextStyle(
-                            color: CupertinoColors.systemRed,
+                        const SizedBox(height: 3),
+                        Text(
+                          '${records.length + widget.client.captureEvicted} received · ${displayed.length} shown',
+                          style: TextStyle(
+                            fontFamily: 'SF Mono',
                             fontSize: 12,
+                            color: CupertinoColors.secondaryLabel.resolveFrom(
+                              context,
+                            ),
                           ),
                         ),
-                      ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Expanded(
+                        const SizedBox(height: 6),
+                        CupertinoButton.filled(
+                          key: const ValueKey('capture-control'),
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          onPressed:
+                              _operation ||
+                                  widget.client.captureBusy ||
+                                  !connected ||
+                                  !widget.client.captureSupported
+                              ? null
+                              : active
+                              ? () => unawaited(_stopCapture())
+                              : () => unawaited(_startCapture()),
                           child: Text(
-                            '${records.length + widget.client.captureEvicted} received · ${records.length} retained · ${displayed.length} shown',
+                            active ? 'Stop capture' : 'Start capture',
+                          ),
+                        ),
+                        if (connected && !widget.client.captureSupported) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Capture is unavailable on this tester.',
                             style: TextStyle(
-                              fontFamily: 'SF Mono',
-                              fontSize: 12,
                               color: CupertinoColors.secondaryLabel.resolveFrom(
                                 context,
                               ),
+                              fontSize: 12,
                             ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
                           ),
-                        ),
-                        SizedBox(
-                          width: 150,
-                          child: CNButton(
-                            label: active ? 'Stop capture' : 'Start capture',
-                            config: const CNButtonConfig(
-                              style: CNButtonStyle.filled,
+                        ],
+                        if (widget.client.captureError != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            widget.client.captureError!,
+                            style: const TextStyle(
+                              color: CupertinoColors.systemRed,
+                              fontSize: 12,
                             ),
-                            onPressed:
-                                _operation ||
-                                    widget.client.captureBusy ||
-                                    !connected ||
-                                    !widget.client.captureSupported
-                                ? null
-                                : active
-                                ? () => unawaited(_stopCapture())
-                                : () => unawaited(_startCapture()),
                           ),
-                        ),
+                        ],
                       ],
                     ),
-                    if (connected && !widget.client.captureSupported)
-                      Text(
-                        'Capture is unavailable on this tester.',
-                        style: TextStyle(
-                          color: CupertinoColors.secondaryLabel.resolveFrom(
-                            context,
-                          ),
-                          fontSize: 12,
-                        ),
-                      ),
-                    if (widget.client.captureError != null)
-                      Text(
-                        widget.client.captureError!,
-                        style: const TextStyle(
-                          color: CupertinoColors.systemRed,
-                          fontSize: 12,
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -252,6 +296,10 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                         'capture-packet-${displayed[index].sequence}',
                       ),
                       record: displayed[index],
+                      relativeTimestampUs:
+                          displayed[index].timestampUs -
+                          (widget.client.captureFirstTimestampUs ??
+                              displayed[index].timestampUs),
                       packet: _decoded(displayed[index]),
                       onTap: () => _showDetails(context, displayed[index]),
                     ),
@@ -276,13 +324,15 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       'ICMP': 'icmp || icmpv6',
       'TCP': 'tcp',
       'UDP': 'udp',
+      'L2 Discovery Protocols': 'lldp || cdp',
+      'mDNS / DNS-SD': 'mdns',
     };
     showCupertinoModalPopup<void>(
       context: context,
       builder: (context) => CupertinoActionSheet(
         title: const Text('Display filter presets'),
         message: const Text(
-          'Filters received packets only. Supports arp, icmp, icmpv6, tcp, udp, ip, ipv6; ip.addr/src/dst and ipv6.addr/src/dst address or CIDR; tcp.port, udp.port, icmpv6.type; &&, ||, !, parentheses.',
+          'Filters received packets only. Supports arp, icmp, icmpv6, tcp, udp, lldp, cdp, mdns, ip, ipv6; ip.addr/src/dst and ipv6.addr/src/dst address or CIDR; tcp.port, udp.port, icmpv6.type; &&, ||, !, parentheses.',
         ),
         actions: presets.entries
             .map(
@@ -307,8 +357,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   void _showDetails(BuildContext context, CaptureRecord record) {
     showCupertinoModalPopup<void>(
       context: context,
-      builder: (context) =>
-          _CaptureDetails(record: record, decoded: _decoded(record)),
+      builder: (context) => _CaptureDetails(
+        record: record,
+        relativeTimestampUs:
+            record.timestampUs -
+            (widget.client.captureFirstTimestampUs ?? record.timestampUs),
+        decoded: _decoded(record),
+      ),
     );
   }
 }
@@ -354,11 +409,13 @@ class _CaptureRow extends StatelessWidget {
   const _CaptureRow({
     super.key,
     required this.record,
+    required this.relativeTimestampUs,
     required this.packet,
     required this.onTap,
   });
 
   final CaptureRecord record;
+  final int relativeTimestampUs;
   final CaptureDecodedPacket packet;
   final VoidCallback onTap;
 
@@ -370,9 +427,6 @@ class _CaptureRow extends StatelessWidget {
                 ? CupertinoColors.systemBlue
                 : CupertinoColors.systemPurple)
             .resolveFrom(context);
-    final protocolLine = packet.ipVersion == null || packet.ipProtocol == null
-        ? 'IP protocol  —'
-        : '${packet.ipVersion == 4 ? 'IPv4' : 'IPv6'} · ${packet.protocol} (${packet.ipProtocol})';
     return CupertinoButton(
       padding: EdgeInsets.zero,
       onPressed: onTap,
@@ -385,48 +439,74 @@ class _CaptureRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Text(
-                    '${_relative(record.timestampUs)} · ${record.originalLength} B',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'SF Mono',
-                      fontSize: 12,
-                      color: CupertinoColors.secondaryLabel.resolveFrom(
-                        context,
+                  flex: 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        packet.networkLayer,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'SF Mono',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: CupertinoColors.label.resolveFrom(context),
+                        ),
                       ),
-                    ),
+                      Text(
+                        '${_relative(relativeTimestampUs)} · ${record.originalLength} B',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'SF Mono',
+                          fontSize: 12,
+                          color: CupertinoColors.secondaryLabel.resolveFrom(
+                            context,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 5),
-                _TagPill(label: packet.protocol, color: protocolColor),
-                const SizedBox(width: 4),
-                if (record.truncated) ...[
-                  _TagPill(
-                    label: 'TRUNC',
-                    color: CupertinoColors.systemOrange.resolveFrom(context),
+                Flexible(
+                  flex: 3,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 4,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _TagPill(label: packet.protocol, color: protocolColor),
+                        for (final vlanId in packet.vlanIds)
+                          _TagPill(
+                            label: 'VLAN $vlanId',
+                            color: CupertinoColors.secondaryLabel.resolveFrom(
+                              context,
+                            ),
+                          ),
+                        if (record.truncated)
+                          _TagPill(
+                            label: 'TRUNC',
+                            color: CupertinoColors.systemOrange.resolveFrom(
+                              context,
+                            ),
+                          ),
+                        _TagPill(
+                          label: record.direction == 0 ? 'RX' : 'TX',
+                          color: directionColor,
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 4),
-                ],
-                _TagPill(
-                  label: record.direction == 0 ? 'RX' : 'TX',
-                  color: directionColor,
                 ),
               ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              protocolLine,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'SF Mono',
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: CupertinoColors.label.resolveFrom(context),
-              ),
             ),
             Row(
               children: [
@@ -485,7 +565,7 @@ class _CaptureRow extends StatelessWidget {
         ),
       ),
       Text(
-        'IP ${_packetIp(address, version)}',
+        version == null ? ' ' : 'IP ${_packetIp(address, version)}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -500,18 +580,54 @@ class _CaptureRow extends StatelessWidget {
   String _packetIp(String? address, int? version) =>
       address ?? (version == null ? '—' : 'Unavailable');
 
-  String _relative(int us) => us < 1000000
-      ? '${us ~/ 1000} ms uptime'
-      : '${(us / 1000000).toStringAsFixed(3)} s uptime';
+  String _relative(int us) => '${(us / 1000000).toStringAsFixed(3)} s';
 
   static CupertinoDynamicColor _protocolColor(String protocol) =>
+      // Color families: transport, discovery, routing, topology, and diagnostics.
       switch (protocol.toUpperCase()) {
         'ARP' => CupertinoColors.systemOrange,
-        'ICMP' || 'ICMPV6' => CupertinoColors.systemPurple,
-        'TCP' => CupertinoColors.systemBlue,
-        'UDP' => CupertinoColors.systemTeal,
+        'ICMP' => _icmpColor,
+        'ICMPV6' => _icmpV6Color,
+        'TCP' => _tcpColor,
+        'UDP' => _udpColor,
+        'DHCPV4' || 'DHCPV6' => _dhcpColor,
+        'IGMP' => _igmpColor,
+        'LLDP' || 'CDP' || 'MDNS' || 'SSDP' => _discoveryColor,
+        final value when value.startsWith('OSPF') =>
+          CupertinoColors.systemIndigo,
+        'IS-IS' => CupertinoColors.systemIndigo,
+        'STP' || 'RSTP' || 'MSTP' => CupertinoColors.systemRed,
         _ => CupertinoColors.systemGrey,
       };
+
+  static const _discoveryColor = CupertinoDynamicColor.withBrightness(
+    color: Color(0xff176b3a),
+    darkColor: Color(0xff6fd28a),
+  );
+  static const _tcpColor = CupertinoDynamicColor.withBrightness(
+    color: Color(0xff145db5),
+    darkColor: Color(0xff78b5ff),
+  );
+  static const _udpColor = CupertinoDynamicColor.withBrightness(
+    color: Color(0xff087e78),
+    darkColor: Color(0xff65d9d0),
+  );
+  static const _icmpColor = CupertinoDynamicColor.withBrightness(
+    color: Color(0xff7436a8),
+    darkColor: Color(0xffc89bff),
+  );
+  static const _icmpV6Color = CupertinoDynamicColor.withBrightness(
+    color: Color(0xffad3a72),
+    darkColor: Color(0xffff9ac5),
+  );
+  static const _dhcpColor = CupertinoDynamicColor.withBrightness(
+    color: Color(0xff936000),
+    darkColor: Color(0xffffca70),
+  );
+  static const _igmpColor = CupertinoDynamicColor.withBrightness(
+    color: Color(0xff3d5d16),
+    darkColor: Color(0xffb7dc72),
+  );
 }
 
 class _TagPill extends StatelessWidget {
@@ -527,12 +643,12 @@ class _TagPill extends StatelessWidget {
       borderRadius: BorderRadius.circular(5),
     ),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       child: Text(
         label,
         style: TextStyle(
           color: color,
-          fontSize: 11,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -541,14 +657,21 @@ class _TagPill extends StatelessWidget {
 }
 
 class _CaptureDetails extends StatefulWidget {
-  const _CaptureDetails({required this.record, required this.decoded});
+  const _CaptureDetails({
+    required this.record,
+    required this.relativeTimestampUs,
+    required this.decoded,
+  });
 
   final CaptureRecord record;
+  final int relativeTimestampUs;
   final CaptureDecodedPacket decoded;
 
   @override
   State<_CaptureDetails> createState() => _CaptureDetailsState();
 }
+
+String _relative(int us) => '${(us / 1000000).toStringAsFixed(3)} s';
 
 class _CaptureDetailsState extends State<_CaptureDetails> {
   bool _ascii = false;
@@ -602,7 +725,7 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
                     _detail(
                       context,
                       'Timestamp',
-                      '${widget.record.timestampUs} µs since device boot',
+                      '${_relative(widget.relativeTimestampUs)} s',
                       mono: true,
                     ),
                     _detail(
@@ -622,38 +745,54 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
                       widget.decoded.destinationMac ?? 'Unavailable',
                       mono: true,
                     ),
-                    _detail(
-                      context,
-                      'Source IP',
-                      widget.decoded.sourceAddress ??
-                          (widget.decoded.ipVersion == null
-                              ? '—'
-                              : 'Unavailable'),
-                      mono: true,
-                    ),
-                    _detail(
-                      context,
-                      'Destination IP',
-                      widget.decoded.destinationAddress ??
-                          (widget.decoded.ipVersion == null
-                              ? '—'
-                              : 'Unavailable'),
-                      mono: true,
-                    ),
-                    _detail(
-                      context,
-                      'IP version',
-                      widget.decoded.ipVersion == null
-                          ? '—'
-                          : 'IPv${widget.decoded.ipVersion}',
-                    ),
-                    _detail(
-                      context,
-                      'IP protocol',
-                      widget.decoded.ipProtocol == null
-                          ? '—'
-                          : '${widget.decoded.protocol} (${widget.decoded.ipProtocol})',
-                    ),
+                    if (widget.decoded.ipVersion != null) ...[
+                      _detail(
+                        context,
+                        'Source IP',
+                        widget.decoded.sourceAddress ?? 'Unavailable',
+                        mono: true,
+                      ),
+                      _detail(
+                        context,
+                        'Destination IP',
+                        widget.decoded.destinationAddress ?? 'Unavailable',
+                        mono: true,
+                      ),
+                      _detail(
+                        context,
+                        'IP version',
+                        'IPv${widget.decoded.ipVersion}',
+                      ),
+                      _detail(
+                        context,
+                        'IP protocol',
+                        widget.decoded.ipProtocol == null
+                            ? 'Unavailable'
+                            : captureIpProtocolLabel(
+                                widget.decoded.ipProtocol!,
+                              ),
+                      ),
+                    ] else if (widget.decoded.protocol == 'ARP') ...[
+                      _detail(
+                        context,
+                        'Sender protocol address',
+                        widget.decoded.sourceAddress ?? 'Unavailable',
+                        mono: true,
+                      ),
+                      _detail(
+                        context,
+                        'Target protocol address',
+                        widget.decoded.destinationAddress ?? 'Unavailable',
+                        mono: true,
+                      ),
+                    ],
+                    if (widget.decoded.vlanIds.isNotEmpty)
+                      _detail(
+                        context,
+                        'VLANs',
+                        widget.decoded.vlanIds.join(' → '),
+                        mono: true,
+                      ),
                     _detail(
                       context,
                       'Captured / original',
@@ -666,8 +805,12 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
                     ),
                     _detail(context, 'Summary', widget.decoded.summary),
                     ...widget.decoded.details.entries.map(
-                      (entry) =>
-                          _detail(context, entry.key, entry.value, mono: true),
+                      (entry) => _detail(
+                        context,
+                        _detailFieldName(entry.key),
+                        entry.value,
+                        mono: true,
+                      ),
                     ),
                     const SizedBox(height: 10),
                     LayoutBuilder(
@@ -770,6 +913,121 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
       ),
     ),
   );
+}
+
+const _detailFieldNames = <String, String>{
+  'id': 'ID',
+  'flags': 'Flags',
+  'opcode': 'Opcode',
+  'rcode': 'Response Code',
+  'questions': 'Questions',
+  'answers': 'Answers',
+  'authorityRecords': 'Authority Records',
+  'additionalRecords': 'Additional Records',
+  'decode': 'Decode Status',
+  'routerId': 'Router ID',
+  'areaId': 'Area ID',
+  'instanceId': 'Instance ID',
+  'chassisId': 'Chassis ID',
+  'portId': 'Port ID',
+  'ttl': 'TTL',
+  'hopLimit': 'Hop Limit',
+  'systemName': 'System Name',
+  'deviceId': 'Device ID',
+  'platform': 'Platform',
+  'systemId': 'System ID',
+  'rootId': 'Root ID',
+  'rootPathCost': 'Root Path Cost',
+  'bridgeId': 'Bridge ID',
+  'version1Length': 'Version 1 Length',
+  'version3Length': 'Version 3 Length',
+  'pduType': 'PDU Type',
+  'bpduType': 'BPDU Type',
+  'icmpType': 'ICMP Type',
+  'bootpOperation': 'BOOTP Operation',
+  'bootpFlags': 'BOOTP Flags',
+  'transactionId': 'Transaction ID',
+  'clientHardwareAddress': 'Client Hardware Address',
+  'clientAddress': 'Client Address',
+  'yourAddress': 'Your Address',
+  'serverAddress': 'Server Address',
+  'relayAddress': 'Relay Address',
+  'serverIdentifier': 'Server Identifier',
+  'messageType': 'Message Type',
+  'senderMac': 'Sender MAC',
+  'targetMac': 'Target MAC',
+  'ipv4MoreFragments': 'IPv4 More Fragments',
+  'capture': 'Capture Status',
+  'dhcp': 'DHCP Status',
+  'options': 'Options',
+  'seconds': 'Seconds',
+  'hopCount': 'Hop Count',
+  'linkAddress': 'Link Address',
+  'peerAddress': 'Peer Address',
+  'statusCode': 'Status Code',
+  'statusMessage': 'Status Message',
+  'st': 'Search Target (ST)',
+  'nt': 'Notification Type (NT)',
+  'nts': 'Notification Subtype (NTS)',
+  'usn': 'Unique Service Name (USN)',
+  'location': 'Location',
+  'cachecontrol': 'Cache Control',
+  'man': 'MAN',
+  'startLine': 'Start Line',
+  'maxResponseCode': 'Maximum Response Code',
+  'groupAddress': 'Group Address',
+  'queryIntervalCode': 'Query Interval Code',
+  'sourceCount': 'Source Count',
+  'groupCount': 'Group Count',
+  'robustness': 'Robustness Variable',
+};
+
+String _detailFieldName(String key) =>
+    _detailFieldNames[key] ?? _humanizeFieldName(key);
+
+String _humanizeFieldName(String key) {
+  final indexed = RegExp(r'^(question|answer|authority|additional)(\d+)$')
+      .firstMatch(key);
+  if (indexed != null) {
+    final section = switch (indexed[1]) {
+      'question' => 'Question',
+      'answer' => 'Answer',
+      'authority' => 'Authority',
+      _ => 'Additional',
+    };
+    return '$section ${indexed[2]}';
+  }
+  final group = RegExp(r'^group(\d+)$').firstMatch(key);
+  if (group != null) return 'Group ${group[1]}';
+  final spaced = key
+      .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+      .replaceAllMapped(
+        RegExp(r'([A-Z])([A-Z][a-z])'),
+        (m) => '${m[1]} ${m[2]}',
+      );
+  return spaced
+      .split(' ')
+      .map((word) {
+        const acronyms = {
+          'ttl': 'TTL',
+          'ip': 'IP',
+          'mac': 'MAC',
+          'dns': 'DNS',
+          'mdns': 'mDNS',
+          'icmp': 'ICMP',
+          'igmp': 'IGMP',
+          'ssdp': 'SSDP',
+          'pdu': 'PDU',
+          'bpdu': 'BPDU',
+          'bootp': 'BOOTP',
+          'vlan': 'VLAN',
+          'id': 'ID',
+          'url': 'URL',
+        };
+        return acronyms[word.toLowerCase()] ??
+            '${word[0].toUpperCase()}${word.substring(1)}';
+      })
+      .join(' ');
 }
 
 class _BytesView extends StatelessWidget {

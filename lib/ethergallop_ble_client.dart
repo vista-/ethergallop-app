@@ -58,6 +58,7 @@ abstract class EtherGallopClient extends ChangeNotifier {
   bool get captureBusy;
   CaptureStatus? get captureStatus;
   List<CaptureRecord> get captureRecords;
+  int? get captureFirstTimestampUs;
   String? get captureError;
   int get captureEvicted;
   int get captureDiscardedBatches;
@@ -93,6 +94,7 @@ class EtherGallopBleClient extends EtherGallopClient {
   int _captureEvicted = 0;
   String? _captureRowsDeviceId;
   final List<CaptureRecord> _captureRecords = [];
+  int? _captureFirstTimestampUs;
   final CaptureReassembler _captureReassembler = CaptureReassembler();
   final List<({int sessionId, CaptureRecord record})>
   _captureProvisionalRecords = [];
@@ -161,6 +163,8 @@ class EtherGallopBleClient extends EtherGallopClient {
   CaptureStatus? get captureStatus => _captureStatus;
   @override
   List<CaptureRecord> get captureRecords => List.unmodifiable(_captureRecords);
+  @override
+  int? get captureFirstTimestampUs => _captureFirstTimestampUs;
   @override
   String? get captureError => _captureError;
   @override
@@ -313,6 +317,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     final generation = ++_connectionGeneration;
     if (_captureRowsDeviceId != null && _captureRowsDeviceId != id) {
       _captureRecords.clear();
+      _captureFirstTimestampUs = null;
       _captureEvicted = 0;
       _captureRowsDeviceId = null;
     }
@@ -1121,6 +1126,7 @@ class EtherGallopBleClient extends EtherGallopClient {
         previousSession != null &&
         previousSession != parsed.sessionId) {
       _captureRecords.clear();
+      _captureFirstTimestampUs = null;
       _captureEvicted = 0;
       _captureRowsDeviceId = id;
     }
@@ -1181,6 +1187,7 @@ class EtherGallopBleClient extends EtherGallopClient {
 
   void _appendCaptureRecord(CaptureRecord record) {
     _captureRowsDeviceId ??= _activeDeviceId;
+    _captureFirstTimestampUs ??= record.timestampUs;
     if (_captureRecords.length == 2000) {
       _captureRecords.removeAt(0);
       _captureEvicted++;
@@ -1191,6 +1198,7 @@ class EtherGallopBleClient extends EtherGallopClient {
   @override
   void clearCaptureRecords() {
     _captureRecords.clear();
+    _captureFirstTimestampUs = null;
     _captureEvicted = 0;
     _captureRowsDeviceId = _activeDeviceId;
     _scheduleCaptureNotify();

@@ -177,12 +177,33 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 120));
     expect(client.captureStatus?.active, isTrue);
     expect(client.captureRecords, hasLength(1));
+    expect(client.captureFirstTimestampUs, 1000);
     expect(await client.stopCapture(), isTrue);
     expect(client.captureStatus?.active, isFalse);
     expect(client.captureRecords, hasLength(1));
     expect(await client.startCapture(), isTrue);
     expect(client.captureStatus?.sessionId, 8);
     expect(client.captureRecords, isEmpty);
+    expect(client.captureFirstTimestampUs, isNull);
+    for (var i = 0; i < 2001; i++) {
+      platform.emitCapture(
+        _captureRecordFragment(
+          sessionId: 8,
+          batchSequence: i,
+          recordSequence: i,
+          timestampUs: i == 0
+              ? 5000
+              : i == 1
+              ? 4000
+              : 6000 + i,
+        ),
+      );
+    }
+    expect(client.captureRecords, hasLength(2000));
+    expect(client.captureEvicted, 1);
+    expect(client.captureFirstTimestampUs, 5000);
+    client.clearCaptureRecords();
+    expect(client.captureFirstTimestampUs, isNull);
     expect(ble.commands, contains('capture_start'));
     expect(ble.commands, contains('capture_stop'));
   });
@@ -503,7 +524,7 @@ List<int> _captureFragment(int sessionId, int offset, int count) {
   final batch = Uint8List(18);
   ByteData.sublistView(batch)
     ..setUint32(0, 1, Endian.little)
-    ..setUint32(4, 123, Endian.little)
+    ..setUint64(4, 1000, Endian.little)
     ..setUint16(12, 0, Endian.little)
     ..setUint16(14, 0, Endian.little)
     ..setUint8(16, 0)
@@ -520,6 +541,32 @@ List<int> _captureFragment(int sessionId, int offset, int count) {
     ..setUint16(10, offset, Endian.little)
     ..setUint16(12, batch.length, Endian.little);
   bytes.setRange(16, bytes.length, batch, offset);
+  return bytes;
+}
+
+List<int> _captureRecordFragment({
+  required int sessionId,
+  required int batchSequence,
+  required int recordSequence,
+  required int timestampUs,
+}) {
+  final batch = Uint8List(18);
+  ByteData.sublistView(batch)
+    ..setUint32(0, recordSequence, Endian.little)
+    ..setUint64(4, timestampUs, Endian.little)
+    ..setUint16(12, 0, Endian.little)
+    ..setUint16(14, 0, Endian.little)
+    ..setUint8(16, 0)
+    ..setUint8(17, 0);
+  final bytes = Uint8List(16 + batch.length)
+    ..setRange(16, 16 + batch.length, batch);
+  ByteData.sublistView(bytes)
+    ..setUint8(0, 1)
+    ..setUint8(1, 3)
+    ..setUint32(2, sessionId, Endian.little)
+    ..setUint32(6, batchSequence, Endian.little)
+    ..setUint16(10, 0, Endian.little)
+    ..setUint16(12, batch.length, Endian.little);
   return bytes;
 }
 
