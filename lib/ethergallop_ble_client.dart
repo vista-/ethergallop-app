@@ -1,0 +1,1420 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
+import 'package:reactive_ble_platform_interface/reactive_ble_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'capture.dart';
+import 'ethergallop_report.dart';
+
+const _serviceId = '7B9E4D4E-1A6B-4E81-9A6D-454748000001';
+const _reportId = '7B9E4D4E-1A6B-4E81-9A6D-454748000002';
+const _commandId = '7B9E4D4E-1A6B-4E81-9A6D-454748000003';
+const _reportControlId = '7B9E4D4E-1A6B-4E81-9A6D-454748000004';
+const _captureStatusId = '7B9E4D4E-1A6B-4E81-9A6D-454748000005';
+const _captureStreamId = '7B9E4D4E-1A6B-4E81-9A6D-454748000006';
+const _lastDeviceKey = 'last_ethergallop_device_id';
+
+enum DeviceStatus {
+  disconnected,
+  scanning,
+  connecting,
+  reconnecting,
+  connected,
+}
+
+class DeviceCandidate {
+  const DeviceCandidate({
+    required this.id,
+    required this.name,
+    required this.rssi,
+  });
+
+  final String id;
+  final String name;
+  final int rssi;
+}
+
+abstract class EtherGallopClient extends ChangeNotifier {
+  DeviceStatus get status;
+  BleStatus get bluetoothStatus;
+  String? get deviceName;
+  List<DeviceCandidate> get devices;
+  EtherGallopReport? get report;
+  String? get errorMessage;
+  bool get diagnosticsRequested;
+
+  Future<void> initialize();
+  Future<void> scan();
+  Future<void> stopScan();
+  Future<void> connect(DeviceCandidate device);
+  Future<void> runDiagnostics();
+  Future<bool> ping(String host);
+  Future<bool> startMtr(String host);
+  Future<bool> stopRouteProbe();
+  bool get captureSupported;
+  bool get captureBusy;
+  CaptureStatus? get captureStatus;
+  List<CaptureRecord> get captureRecords;
+  String? get captureError;
+  int get captureEvicted;
+  int get captureDiscardedBatches;
+  int get captureMalformedBatches;
+  int get captureBatchGaps;
+  int get captureRecordGaps;
+  Future<bool> startCapture();
+  Future<bool> stopCapture();
+  Future<void> refreshCaptureStatus();
+  void clearCaptureRecords();
+}
+
+class EtherGallopBleClient extends EtherGallopClient {
+  EtherGallopBleClient({FlutterReactiveBle? ble})
+    : _ble = ble ?? FlutterReactiveBle();
+
+  final FlutterReactiveBle _ble;
+  DeviceStatus _status = DeviceStatus.disconnected;
+  BleStatus _bluetoothStatus = BleStatus.unknown;
+  String? _deviceName;
+  String? _mtuWarning;
+  final Map<String, DeviceCandidate> _devices = {};
+  EtherGallopReport? _report;
+  String? _errorMessage;
+  bool _diagnosticsRequested = false;
+  bool _captureSupported = false;
+  bool _captureBusy = false;
+  bool _captureStopping = false;
+  bool _captureNotificationsReady = false;
+  bool _captureAwaitingStartStatus = false;
+  CaptureStatus? _captureStatus;
+  String? _captureError;
+  int _captureEvicted = 0;
+  String? _captureRowsDeviceId;
+  final List<CaptureRecord> _captureRecords = [];
+  final CaptureReassembler _captureReassembler = CaptureReassembler();
+  final List<({int sessionId, CaptureRecord record})>
+  _captureProvisionalRecords = [];
+  int _captureOperation = 0;
+  int _captureDiscardedBatchesBase = 0;
+  int _captureMalformedBatchesBase = 0;
+  int _captureBatchGapsBase = 0;
+  int _captureRecordGapsBase = 0;
+  Timer? _captureNotifyTimer;
+  Timer? _captureSettlingTimer;
+  Timer? _captureExpiryTimer;
+  bool _fetchingReport = false;
+  bool _reportNotificationsReady = false;
+  bool _reportSnapshotReady = false;
+  int _negotiatedAttMtu = 23;
+  int _connectionGeneration = 0;
+  int? _sessionReportRevision;
+  int? _configuredGeneration;
+  String? _activeDeviceId;
+  int? _revisionBeforeCommand;
+
+  StreamSubscription<BleStatus>? _statusSubscription;
+  StreamSubscription<ConnectionStateUpdate>? _connectionEventsSubscription;
+  StreamSubscription<DiscoveredDevice>? _scanSubscription;
+  Timer? _scanTimer;
+  StreamSubscription<ConnectionStateUpdate>? _connectionSubscription;
+  StreamSubscription<CharacteristicValue>? _reportSubscription;
+  StreamSubscription<CharacteristicValue>? _captureSubscription;
+  Timer? _reconnectTimer;
+  final StreamController<ReportChunkFrame> _chunkFrames =
+      StreamController<ReportChunkFrame>.broadcast();
+
+  static final _serviceUuid = Uuid.parse(_serviceId);
+  static final _reportUuid = Uuid.parse(_reportId);
+  static final _commandUuid = Uuid.parse(_commandId);
+  static final _reportControlUuid = Uuid.parse(_reportControlId);
+  static final _captureStatusUuid = Uuid.parse(_captureStatusId);
+  static final _captureStreamUuid = Uuid.parse(_captureStreamId);
+
+  @override
+  DeviceStatus get status => _status;
+
+  @override
+  BleStatus get bluetoothStatus => _bluetoothStatus;
+
+  @override
+  String? get deviceName => _deviceName;
+
+  @override
+  List<DeviceCandidate> get devices => List.unmodifiable(_devices.values);
+
+  @override
+  EtherGallopReport? get report => _report;
+
+  @override
+  String? get errorMessage => _errorMessage ?? _mtuWarning;
+
+  @override
+  bool get diagnosticsRequested => _diagnosticsRequested;
+
+  @override
+  bool get captureSupported => _captureSupported;
+  @override
+  bool get captureBusy => _captureBusy;
+  @override
+  CaptureStatus? get captureStatus => _captureStatus;
+  @override
+  List<CaptureRecord> get captureRecords => List.unmodifiable(_captureRecords);
+  @override
+  String? get captureError => _captureError;
+  @override
+  int get captureEvicted => _captureEvicted;
+  @override
+  int get captureDiscardedBatches =>
+      _captureDiscardedBatchesBase + _captureReassembler.discardedBatches;
+  @override
+  int get captureMalformedBatches =>
+      _captureMalformedBatchesBase + _captureReassembler.malformedBatches;
+  @override
+  int get captureBatchGaps =>
+      _captureBatchGapsBase + _captureReassembler.batchGaps;
+  @override
+  int get captureRecordGaps =>
+      _captureRecordGapsBase + _captureReassembler.recordGaps;
+
+  @override
+  Future<void> initialize() async {
+    _trace('initialize: subscribing to connection events');
+    _connectionEventsSubscription = _ble.connectedDeviceStream.listen(
+      (update) {
+        _trace('connection event-channel update: ${update.connectionState}');
+      },
+      onError: (Object error) {
+        _trace('connection event-channel error: $error');
+      },
+    );
+    _statusSubscription = _ble.statusStream.listen((status) {
+      _bluetoothStatus = status;
+      if (status == BleStatus.ready) {
+        unawaited(_tryAutoReconnect());
+      } else if (status == BleStatus.poweredOff ||
+          status == BleStatus.unauthorized ||
+          status == BleStatus.unsupported) {
+        _errorMessage = _bluetoothStatusMessage(status);
+      }
+      notifyListeners();
+    }, onError: (Object error) => _setError('Bluetooth status error: $error'));
+
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      _lastDeviceId = preferences.getString(_lastDeviceKey);
+      if (_bluetoothStatus == BleStatus.ready) {
+        await _tryAutoReconnect();
+      }
+    } catch (error) {
+      _setError('Could not load the saved tester: $error');
+    }
+  }
+
+  String? _lastDeviceId;
+
+  Future<void> _tryAutoReconnect() async {
+    if (_status != DeviceStatus.disconnected || _lastDeviceId == null) return;
+    await _connect(
+      _lastDeviceId!,
+      _deviceName ?? 'EtherGallop',
+      reconnecting: true,
+    );
+  }
+
+  @override
+  Future<void> scan() async {
+    _connectionGeneration++;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _fetchingReport = false;
+    _reportNotificationsReady = false;
+    _reportSnapshotReady = false;
+    _sessionReportRevision = null;
+    _revisionBeforeCommand = null;
+    _scanTimer?.cancel();
+    await _scanSubscription?.cancel();
+    await _connectionSubscription?.cancel();
+    await _reportSubscription?.cancel();
+    await _captureSubscription?.cancel();
+    _resetCaptureConnection();
+    _activeDeviceId = null;
+    _deviceName = null;
+    _report = null;
+    _devices.clear();
+    _errorMessage = null;
+    _status = DeviceStatus.scanning;
+    notifyListeners();
+    _scanTimer = Timer(const Duration(seconds: 15), () {
+      unawaited(stopScan());
+      if (_devices.isEmpty) {
+        _setError('No EtherGallop tester found. Try scanning again.');
+      }
+    });
+
+    _scanSubscription = _ble
+        .scanForDevices(withServices: const [], scanMode: ScanMode.lowLatency)
+        .listen(
+          (device) {
+            if (device.name != 'EtherGallop') return;
+            _devices[device.id] = DeviceCandidate(
+              id: device.id,
+              name: device.name,
+              rssi: device.rssi,
+            );
+            notifyListeners();
+          },
+          onError: (Object error) {
+            _scanTimer?.cancel();
+            _status = DeviceStatus.disconnected;
+            _setError('Bluetooth scan failed: $error');
+          },
+          onDone: () {
+            if (_status == DeviceStatus.scanning) {
+              _scanTimer?.cancel();
+              _status = DeviceStatus.disconnected;
+              notifyListeners();
+            }
+          },
+        );
+  }
+
+  @override
+  Future<void> stopScan() async {
+    _scanTimer?.cancel();
+    _scanTimer = null;
+    await _scanSubscription?.cancel();
+    _scanSubscription = null;
+    if (_status == DeviceStatus.scanning) {
+      _status = DeviceStatus.disconnected;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> connect(DeviceCandidate device) async {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _lastDeviceId = device.id;
+    _scanTimer?.cancel();
+    await _scanSubscription?.cancel();
+    _scanSubscription = null;
+    await _connect(device.id, device.name);
+  }
+
+  Future<void> _connect(
+    String id,
+    String name, {
+    bool reconnecting = false,
+  }) async {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    final generation = ++_connectionGeneration;
+    if (_captureRowsDeviceId != null && _captureRowsDeviceId != id) {
+      _captureRecords.clear();
+      _captureEvicted = 0;
+      _captureRowsDeviceId = null;
+    }
+    _trace('connect[$generation]: starting');
+    await _connectionSubscription?.cancel();
+    await _reportSubscription?.cancel();
+    await _captureSubscription?.cancel();
+    _resetCaptureConnection();
+    _reportNotificationsReady = false;
+    _reportSnapshotReady = false;
+    _sessionReportRevision = null;
+    _revisionBeforeCommand = null;
+    _activeDeviceId = id;
+    _fetchingReport = false;
+    _deviceName = name;
+    _status = reconnecting
+        ? DeviceStatus.reconnecting
+        : DeviceStatus.connecting;
+    _report = null;
+    _errorMessage = null;
+    _diagnosticsRequested = false;
+    notifyListeners();
+
+    _connectionSubscription = _ble
+        .connectToDevice(
+          id: id,
+          servicesWithCharacteristicsToDiscover: {
+            _serviceUuid: [
+              _reportUuid,
+              _commandUuid,
+              _reportControlUuid,
+              _captureStatusUuid,
+              _captureStreamUuid,
+            ],
+          },
+          connectionTimeout: const Duration(seconds: 20),
+        )
+        .listen(
+          (update) {
+            if (generation != _connectionGeneration) return;
+            _trace('connect[$generation]: ${update.connectionState}');
+            if (update.connectionState == DeviceConnectionState.connected) {
+              _reconnectTimer?.cancel();
+              _reconnectTimer = null;
+              _status = DeviceStatus.connected;
+              if (_configuredGeneration != generation) {
+                _configuredGeneration = generation;
+                unawaited(_configureConnection(id, generation));
+              }
+              notifyListeners();
+            } else if (update.connectionState ==
+                DeviceConnectionState.disconnected) {
+              _resetCaptureConnection();
+              unawaited(_captureSubscription?.cancel());
+              _captureSubscription = null;
+              _report = null;
+              _reportNotificationsReady = false;
+              _reportSnapshotReady = false;
+              _sessionReportRevision = null;
+              _revisionBeforeCommand = null;
+              _fetchingReport = false;
+              unawaited(_reportSubscription?.cancel());
+              _errorMessage = update.failure == null
+                  ? 'Disconnected from $name. Retrying automatically.'
+                  : _connectionFailureMessage(
+                      name,
+                      update.failure!,
+                      disconnected: true,
+                    );
+              _scheduleReconnect(id, name);
+            }
+          },
+          onError: (Object error) {
+            if (generation != _connectionGeneration) return;
+            _resetCaptureConnection();
+            unawaited(_captureSubscription?.cancel());
+            _captureSubscription = null;
+            _report = null;
+            _errorMessage = _connectionFailureMessage(name, error);
+            _scheduleReconnect(id, name);
+          },
+        );
+  }
+
+  void _scheduleReconnect(String id, String name) {
+    if (_activeDeviceId != id || _status == DeviceStatus.scanning) {
+      return;
+    }
+    _status = DeviceStatus.reconnecting;
+    _reconnectTimer ??= Timer(const Duration(seconds: 5), () {
+      _reconnectTimer = null;
+      if (_activeDeviceId != id || _status != DeviceStatus.reconnecting) {
+        return;
+      }
+      if (_bluetoothStatus != BleStatus.ready) {
+        _scheduleReconnect(id, name);
+        return;
+      }
+      unawaited(_connect(id, name, reconnecting: true));
+    });
+    notifyListeners();
+  }
+
+  Future<void> _configureConnection(String id, int generation) async {
+    _trace('configure[$generation]: discovering services');
+    try {
+      try {
+        final mtu = await _ble.requestMtu(deviceId: id, mtu: 517);
+        if (generation != _connectionGeneration) return;
+        if (mtu < 23) {
+          throw StateError('The tester negotiated an invalid ATT MTU: $mtu.');
+        }
+        _negotiatedAttMtu = mtu;
+        _mtuWarning = null;
+      } catch (error) {
+        if (generation != _connectionGeneration) return;
+        _negotiatedAttMtu = 23;
+        _mtuWarning =
+            'Could not negotiate ATT MTU; long destination names may not fit: $error';
+      }
+      final services = await _ble.discoverServices(id);
+      if (generation != _connectionGeneration) return;
+      _trace('configure[$generation]: discovered ${services.length} services');
+      for (final discoveredService in services) {
+        _trace(
+          'configure[$generation]: service=${discoveredService.serviceId} '
+          'characteristics=${discoveredService.characteristics.length}',
+        );
+        for (final characteristic in discoveredService.characteristics) {
+          _trace(
+            'configure[$generation]: characteristic=${characteristic.characteristicId} '
+            'read=${characteristic.isReadable} '
+            'writeResponse=${characteristic.isWritableWithResponse} '
+            'writeWithoutResponse=${characteristic.isWritableWithoutResponse} '
+            'notify=${characteristic.isNotifiable} '
+            'indicate=${characteristic.isIndicatable}',
+          );
+        }
+      }
+      final service = services.where((item) => item.serviceId == _serviceUuid);
+      if (service.isEmpty) {
+        throw StateError('EtherGallop service was not found.');
+      }
+      final characteristics = service.single.characteristicIds;
+      if (!characteristics.contains(_reportUuid) ||
+          !characteristics.contains(_commandUuid) ||
+          !characteristics.contains(_reportControlUuid)) {
+        throw StateError('EtherGallop is missing a required characteristic.');
+      }
+
+      await _saveDeviceId(id, generation);
+
+      final reportCharacteristic = QualifiedCharacteristic(
+        deviceId: id,
+        serviceId: _serviceUuid,
+        characteristicId: _reportUuid,
+      );
+      final discoveredReport = service.single.characteristics.singleWhere(
+        (characteristic) => characteristic.characteristicId == _reportUuid,
+      );
+      final reportInstance = CharacteristicInstance(
+        deviceId: id,
+        serviceId: discoveredReport.serviceId,
+        serviceInstanceId: service.single.serviceInstanceId,
+        characteristicId: discoveredReport.characteristicId,
+        characteristicInstanceId: discoveredReport.characteristicInstanceId,
+      );
+      // Reading this protected characteristic completes any OS-managed pairing
+      // before we enable notifications or use protected report-control writes.
+      _trace(
+        'configure[$generation]: reading protected report to establish security',
+      );
+      final pairingRead = await _ble.readCharacteristic(reportCharacteristic);
+      _trace(
+        'configure[$generation]: pairing read returned ${pairingRead.length} bytes',
+      );
+
+      if (generation != _connectionGeneration ||
+          _status != DeviceStatus.connected) {
+        return;
+      }
+      final captureStream = service.single.characteristics.where(
+        (item) => item.characteristicId == _captureStreamUuid,
+      );
+      final captureStatusFound = characteristics.contains(_captureStatusUuid);
+      final captureStreamFound = captureStream.isNotEmpty;
+      final captureStreamNotifiable =
+          captureStreamFound && captureStream.single.isNotifiable;
+      _captureSupported =
+          captureStatusFound && captureStreamFound && captureStreamNotifiable;
+      _trace(
+        'configure[$generation]: captureSupported=$_captureSupported '
+        'statusUUIDfound=$captureStatusFound '
+        'streamUUIDfound=$captureStreamFound '
+        'streamNotifiable=$captureStreamNotifiable',
+      );
+      if (_captureSupported) {
+        final discovered = captureStream.single;
+        final streamInstance = CharacteristicInstance(
+          deviceId: id,
+          serviceId: discovered.serviceId,
+          serviceInstanceId: service.single.serviceInstanceId,
+          characteristicId: discovered.characteristicId,
+          characteristicInstanceId: discovered.characteristicInstanceId,
+        );
+        _captureSubscription = _ble.characteristicValueStream
+            .where((update) => update.characteristic == streamInstance)
+            .listen(
+              (update) {
+                try {
+                  _consumeCaptureFragment(
+                    update.result.dematerialize(),
+                    generation: generation,
+                  );
+                } catch (error) {
+                  if (generation == _connectionGeneration) {
+                    _captureError = 'Could not receive capture data: $error';
+                    _captureNotificationsReady = false;
+                    _captureReceiving = false;
+                    _captureBusy = false;
+                    _captureExpiryTimer?.cancel();
+                    unawaited(_captureSubscription?.cancel());
+                    _scheduleCaptureNotify();
+                  }
+                }
+              },
+              onError: (Object error) {
+                if (generation == _connectionGeneration) {
+                  _captureError = 'Capture stream disconnected: $error';
+                  _captureNotificationsReady = false;
+                  _captureReceiving = false;
+                  _captureBusy = false;
+                  _captureExpiryTimer?.cancel();
+                  unawaited(_captureSubscription?.cancel());
+                  _scheduleCaptureNotify();
+                }
+              },
+            );
+        try {
+          _trace(
+            'configure[$generation]: enabling capture stream notifications',
+          );
+          await ReactiveBlePlatform.instance
+              .subscribeToNotifications(streamInstance)
+              .first
+              .timeout(const Duration(seconds: 5));
+          if (generation == _connectionGeneration &&
+              _status == DeviceStatus.connected) {
+            _captureNotificationsReady = true;
+            _trace(
+              'configure[$generation]: capture stream notifications acknowledged',
+            );
+            _captureExpiryTimer?.cancel();
+            _captureExpiryTimer = Timer.periodic(const Duration(seconds: 1), (
+              _,
+            ) {
+              final before = _captureReassembler.discardedBatches;
+              _captureReassembler.expire();
+              if (before != _captureReassembler.discardedBatches) {
+                _scheduleCaptureNotify();
+              }
+            });
+            await refreshCaptureStatus();
+          }
+        } catch (error) {
+          _trace(
+            'configure[$generation]: capture notification setup failed: $error',
+          );
+          _captureNotificationsReady = false;
+          _captureError = 'Could not enable capture notifications: $error';
+          await _captureSubscription?.cancel();
+          _captureSubscription = null;
+          notifyListeners();
+        }
+      } else {
+        _captureStatus = null;
+      }
+      _reportSubscription = _ble.characteristicValueStream
+          .where((update) => update.characteristic == reportInstance)
+          .listen(
+            (update) {
+              try {
+                unawaited(
+                  _consumeReportValue(
+                    update.result.dematerialize(),
+                    deviceId: id,
+                    generation: generation,
+                  ),
+                );
+              } catch (error) {
+                if (generation == _connectionGeneration) {
+                  _setError('Could not receive tester reports: $error');
+                }
+              }
+            },
+            onError: (Object error) {
+              if (generation == _connectionGeneration) {
+                _setError('Could not receive tester reports: $error');
+              }
+            },
+          );
+      try {
+        // Await the platform acknowledgment; subscribeToCharacteristic hides it.
+        _trace(
+          'configure[$generation]: enabling Report notifications '
+          'characteristic=$_reportId instance=${discoveredReport.characteristicInstanceId}',
+        );
+        await ReactiveBlePlatform.instance
+            .subscribeToNotifications(reportInstance)
+            .first;
+      } catch (error) {
+        await _reportSubscription?.cancel();
+        _reportSubscription = null;
+        if (generation == _connectionGeneration) {
+          _trace('configure[$generation]: notification setup failed: $error');
+          _setError('Could not enable tester report notifications: $error');
+        }
+        return;
+      }
+      if (generation != _connectionGeneration ||
+          _status != DeviceStatus.connected) {
+        await _reportSubscription?.cancel();
+        _reportSubscription = null;
+        return;
+      }
+      _reportNotificationsReady = true;
+      _trace('configure[$generation]: report notifications enabled');
+      await _readReportSnapshot(id: id, generation: generation);
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _trace('configure[$generation]: failed: $error');
+        final name = _deviceName ?? 'EtherGallop';
+        _errorMessage =
+            'Could not secure the connection to $name. Retrying automatically.';
+        _scheduleReconnect(id, name);
+      }
+    }
+  }
+
+  Future<void> _saveDeviceId(String id, int generation) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (generation != _connectionGeneration) return;
+      await preferences.setString(_lastDeviceKey, id);
+      if (generation == _connectionGeneration) {
+        _lastDeviceId = id;
+      }
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _setError('Connected, but could not remember this tester: $error');
+      }
+    }
+  }
+
+  Future<void> _readReportSnapshot({
+    required String id,
+    required int generation,
+  }) async {
+    if (generation != _connectionGeneration ||
+        _status != DeviceStatus.connected) {
+      return;
+    }
+    final value = await _ble.readCharacteristic(
+      QualifiedCharacteristic(
+        deviceId: id,
+        serviceId: _serviceUuid,
+        characteristicId: _reportUuid,
+      ),
+    );
+    if (generation != _connectionGeneration ||
+        _status != DeviceStatus.connected) {
+      return;
+    }
+    _reportSnapshotReady = true;
+    _trace('snapshot[$generation]: read returned ${value.length} bytes');
+    await _consumeReportValue(value, deviceId: id, generation: generation);
+  }
+
+  Future<void> _consumeReportValue(
+    List<int> value, {
+    required String deviceId,
+    required int generation,
+    int staleRetries = 0,
+  }) async {
+    if (value.isEmpty || generation != _connectionGeneration) return;
+    if (!_reportSnapshotReady) {
+      _trace('report[$generation]: ignoring update before fresh snapshot read');
+      return;
+    }
+    _trace('report[$generation]: received ${value.length} bytes');
+    try {
+      if (value.first == '{'.codeUnitAt(0)) {
+        _trace('report[$generation]: direct JSON');
+        _setReport(EtherGallopReport.fromBytes(value));
+        return;
+      }
+
+      if (value.length == 12) {
+        final header = ByteData.sublistView(Uint8List.fromList(value));
+        final index = header.getUint16(4, Endian.little);
+        final count = header.getUint16(6, Endian.little);
+        if (index == 0xffff && count > 0) {
+          final descriptor = ReportTransferDescriptor.parse(value);
+          _sessionReportRevision = descriptor.revision;
+          _trace(
+            'report[$generation]: descriptor revision=${descriptor.revision} '
+            'chunks=${descriptor.chunkCount} bytes=${descriptor.totalLength}',
+          );
+          if (!_fetchingReport) {
+            _fetchingReport = true;
+            await _fetchLargeReport(
+              descriptor,
+              deviceId: deviceId,
+              generation: generation,
+              staleRetries: staleRetries,
+            );
+            if (generation == _connectionGeneration) {
+              _fetchingReport = false;
+            }
+          }
+          return;
+        }
+      }
+
+      final frame = ReportChunkFrame.parse(value);
+      _trace(
+        'report[$generation]: frame revision=${frame.revision} '
+        'index=${frame.index} count=${frame.chunkCount} '
+        'bytes=${frame.payload.length}',
+      );
+      _chunkFrames.add(frame);
+    } on FormatException catch (error) {
+      if (generation == _connectionGeneration) {
+        _trace('report[$generation]: invalid frame: ${error.message}');
+        _fetchingReport = false;
+        _setError('Invalid report from tester: ${error.message}');
+      }
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _trace('report[$generation]: processing failed: $error');
+        _fetchingReport = false;
+        _setError('Could not process tester report: $error');
+      }
+    }
+  }
+
+  Future<ReportTransferDescriptor?> _readLatestReportDescriptor({
+    required String deviceId,
+    required int generation,
+  }) async {
+    final latest = await _ble.readCharacteristic(
+      QualifiedCharacteristic(
+        deviceId: deviceId,
+        serviceId: _serviceUuid,
+        characteristicId: _reportUuid,
+      ),
+    );
+    if (generation != _connectionGeneration) return null;
+    if (latest.isNotEmpty && latest.first == '{'.codeUnitAt(0)) {
+      _setReport(EtherGallopReport.fromBytes(latest));
+      return null;
+    }
+
+    final descriptor = ReportTransferDescriptor.parse(latest);
+    _sessionReportRevision = descriptor.revision;
+    _trace(
+      'report[$generation]: fresh descriptor revision=${descriptor.revision} '
+      'chunks=${descriptor.chunkCount} bytes=${descriptor.totalLength}',
+    );
+    return descriptor;
+  }
+
+  Future<void> _fetchLargeReport(
+    ReportTransferDescriptor descriptor, {
+    required String deviceId,
+    required int generation,
+    required int staleRetries,
+  }) async {
+    try {
+      if (!_reportNotificationsReady) {
+        throw StateError('Report notifications are not enabled.');
+      }
+      var currentDescriptor = descriptor;
+      for (var restart = staleRetries; ; restart++) {
+        final frames = <ReportChunkFrame>[];
+        var restartTransfer = false;
+        for (var index = 0; index < currentDescriptor.chunkCount; index++) {
+          if (generation != _connectionGeneration) return;
+          if (!_reportNotificationsReady) {
+            throw StateError('Report notifications are not enabled.');
+          }
+          if (_sessionReportRevision != currentDescriptor.revision) {
+            if (restart >= 2) {
+              throw StateError('Report changed repeatedly during transfer.');
+            }
+            final latest = await _readLatestReportDescriptor(
+              deviceId: deviceId,
+              generation: generation,
+            );
+            if (generation != _connectionGeneration || latest == null) return;
+            currentDescriptor = latest;
+            restartTransfer = true;
+            break;
+          }
+          var attempt = 0;
+          final frame = await ReportProtocol.requestChunk(
+            frames: _chunkFrames.stream,
+            revision: currentDescriptor.revision,
+            index: index,
+            sendRequest: () async {
+              attempt++;
+              _trace(
+                'report[$generation]: request revision=${currentDescriptor.revision} '
+                'index=$index attempt=$attempt',
+              );
+              await _ble.writeCharacteristicWithResponse(
+                QualifiedCharacteristic(
+                  deviceId: deviceId,
+                  serviceId: _serviceUuid,
+                  characteristicId: _reportControlUuid,
+                ),
+                value: ReportProtocol.chunkRequest(
+                  currentDescriptor.revision,
+                  index,
+                ),
+              );
+              _trace(
+                'report[$generation]: write acknowledged index=$index attempt=$attempt',
+              );
+            },
+            timeout: const Duration(seconds: 8),
+            maxRetries: 2,
+          );
+          if (generation != _connectionGeneration) return;
+          _trace(
+            'report[$generation]: response index=$index '
+            'revision=${frame.revision} stale=${frame.isStale} '
+            'bytes=${frame.payload.length}',
+          );
+          if (frame.isStale || frame.revision != currentDescriptor.revision) {
+            if (restart >= 2) {
+              throw StateError('Report changed repeatedly during transfer.');
+            }
+            final latest = await _readLatestReportDescriptor(
+              deviceId: deviceId,
+              generation: generation,
+            );
+            if (generation != _connectionGeneration || latest == null) return;
+            currentDescriptor = latest;
+            _trace(
+              'report[$generation]: restarting from revision '
+              '${currentDescriptor.revision}',
+            );
+            restartTransfer = true;
+            break;
+          }
+          frames.add(frame);
+        }
+
+        if (restartTransfer) continue;
+        if (generation == _connectionGeneration) {
+          final report = ReportProtocol.assemble(currentDescriptor, frames);
+          _trace('report[$generation]: assembled revision=${report.revision}');
+          _setReport(report);
+        }
+        return;
+      }
+    } on TimeoutException catch (error) {
+      if (generation == _connectionGeneration) {
+        _trace('report[$generation]: timeout: ${error.message}');
+        _setError(
+          'Could not download the full tester report: ${error.message}',
+        );
+      }
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _trace('report[$generation]: download failed: $error');
+        _setError('Could not download the full tester report: $error');
+      }
+    }
+  }
+
+  @override
+  Future<bool> startCapture() async {
+    final id = _activeDeviceId;
+    final generation = _connectionGeneration;
+    if (!_captureSupported ||
+        !_captureNotificationsReady ||
+        _status != DeviceStatus.connected ||
+        id == null) {
+      _captureError = 'Capture is unavailable until its BLE stream is ready.';
+      _scheduleCaptureNotify();
+      return false;
+    }
+    if (_captureBusy) return false;
+    _captureSettlingTimer?.cancel();
+    _captureBusy = true;
+    final operation = ++_captureOperation;
+    _captureStopping = false;
+    _captureAwaitingStartStatus = true;
+    _captureReceiving = true;
+    _captureProvisionalRecords.clear();
+    _captureAssemblySession = null;
+    _captureDiscardedBatchesBase = _captureMalformedBatchesBase =
+        _captureBatchGapsBase = _captureRecordGapsBase = 0;
+    _captureReassembler.reset();
+    _captureError = null;
+    notifyListeners();
+    try {
+      await _ble
+          .writeCharacteristicWithResponse(
+            QualifiedCharacteristic(
+              deviceId: id,
+              serviceId: _serviceUuid,
+              characteristicId: _commandUuid,
+            ),
+            value: utf8.encode('capture_start'),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (generation != _connectionGeneration ||
+          operation != _captureOperation) {
+        return false;
+      }
+      await _readCaptureStatus(
+        id: id,
+        generation: generation,
+      ).timeout(const Duration(seconds: 5));
+      if (generation != _connectionGeneration ||
+          operation != _captureOperation) {
+        return false;
+      }
+      final started = _captureStatus?.active == true;
+      if (!started) {
+        _captureError =
+            'Tester accepted start but did not report an active capture.';
+      } else {
+        _captureError = null;
+      }
+      if (operation == _captureOperation) {
+        _captureBusy = false;
+        _scheduleCaptureNotify();
+      }
+      return started;
+    } catch (error) {
+      if (generation == _connectionGeneration &&
+          operation == _captureOperation) {
+        _captureBusy = false;
+        _captureAwaitingStartStatus = false;
+        _captureProvisionalRecords.clear();
+        _captureError = 'Could not start capture: $error';
+        notifyListeners();
+      }
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> stopCapture() async {
+    final id = _activeDeviceId;
+    final generation = _connectionGeneration;
+    if (_status != DeviceStatus.connected || id == null) return false;
+    if (_captureStopping) return true;
+    _captureStopping = true;
+    final operation = ++_captureOperation;
+    _captureReceiving = false;
+    _captureBusy = true;
+    _captureAwaitingStartStatus = false;
+    _captureProvisionalRecords.clear();
+    _resetCaptureReassembly(preserveCounters: true);
+    _captureSettlingTimer?.cancel();
+    _captureError = null;
+    notifyListeners();
+    var accepted = false;
+    try {
+      await _ble
+          .writeCharacteristicWithResponse(
+            QualifiedCharacteristic(
+              deviceId: id,
+              serviceId: _serviceUuid,
+              characteristicId: _commandUuid,
+            ),
+            value: utf8.encode('capture_stop'),
+          )
+          .timeout(const Duration(seconds: 5));
+      accepted =
+          generation == _connectionGeneration && operation == _captureOperation;
+      if (accepted) {
+        await _readCaptureStatus(
+          id: id,
+          generation: generation,
+        ).timeout(const Duration(seconds: 5));
+        if (generation != _connectionGeneration ||
+            operation != _captureOperation) {
+          accepted = false;
+        }
+        if (_captureStatus?.active == true) {
+          _captureError =
+              'Tester accepted stop but still reports capture active.';
+          accepted = false;
+        }
+      }
+    } catch (error) {
+      if (generation == _connectionGeneration &&
+          operation == _captureOperation) {
+        accepted = false;
+        _captureError = 'Could not stop capture: $error';
+      }
+    } finally {
+      if (generation == _connectionGeneration &&
+          operation == _captureOperation) {
+        _captureStopping = false;
+        _captureBusy = false;
+        _captureReceiving = _captureStatus?.active == true;
+        _scheduleCaptureNotify();
+        if (accepted) {
+          final settledOperation = operation;
+          _captureSettlingTimer = Timer(const Duration(milliseconds: 1200), () {
+            if (generation == _connectionGeneration &&
+                settledOperation == _captureOperation &&
+                _status == DeviceStatus.connected) {
+              unawaited(
+                _readCaptureStatusSafely(id: id, generation: generation),
+              );
+            }
+          });
+        }
+      }
+    }
+    return accepted;
+  }
+
+  @override
+  Future<void> refreshCaptureStatus() async {
+    final id = _activeDeviceId;
+    if (id == null || _status != DeviceStatus.connected) return;
+    await _readCaptureStatusSafely(id: id, generation: _connectionGeneration);
+  }
+
+  Future<void> _readCaptureStatusSafely({
+    required String id,
+    required int generation,
+  }) async {
+    final operation = _captureOperation;
+    try {
+      await _readCaptureStatus(
+        id: id,
+        generation: generation,
+        operation: operation,
+      ).timeout(const Duration(seconds: 5));
+    } catch (error) {
+      if (generation == _connectionGeneration &&
+          operation == _captureOperation) {
+        _captureError = 'Could not read capture status: $error';
+        _scheduleCaptureNotify();
+      }
+      return;
+    }
+    if (generation == _connectionGeneration &&
+        operation == _captureOperation &&
+        _captureError?.startsWith('Could not read capture status:') == true) {
+      _captureError = null;
+      _scheduleCaptureNotify();
+    }
+  }
+
+  Future<void> _readCaptureStatus({
+    required String id,
+    required int generation,
+    int? operation,
+  }) async {
+    final currentOperation = operation ?? _captureOperation;
+    if (!_captureSupported || generation != _connectionGeneration) return;
+    _trace('capture[$generation]: reading status characteristic');
+    final bytes = await _ble.readCharacteristic(
+      QualifiedCharacteristic(
+        deviceId: id,
+        serviceId: _serviceUuid,
+        characteristicId: _captureStatusUuid,
+      ),
+    );
+    if (generation != _connectionGeneration ||
+        currentOperation != _captureOperation ||
+        _status != DeviceStatus.connected) {
+      return;
+    }
+    if (bytes.length != 32) {
+      _trace(
+        'capture[$generation]: status read returned ${bytes.length} bytes; expected 32',
+      );
+      throw FormatException(
+        'Capture status read returned ${bytes.length} bytes; expected 32. '
+        'The BLE plugin must complete long GATT reads.',
+      );
+    }
+    _trace('capture[$generation]: status read returned 32 bytes');
+    final parsed = CaptureStatus.parse(bytes);
+    final previousSession = _captureStatus?.sessionId;
+    final sessionChanged = _captureAssemblySession != parsed.sessionId;
+    if (sessionChanged) {
+      _resetCaptureReassembly(
+        preserveCounters: false,
+        sessionId: parsed.sessionId,
+      );
+    }
+    if (_captureAwaitingStartStatus &&
+        previousSession != null &&
+        previousSession != parsed.sessionId) {
+      _captureRecords.clear();
+      _captureEvicted = 0;
+      _captureRowsDeviceId = id;
+    }
+    _captureStatus = parsed;
+    if (_captureAwaitingStartStatus) {
+      _captureAwaitingStartStatus = false;
+      if (parsed.active && _captureReceiving) {
+        for (final record in _captureProvisionalRecords) {
+          if (record.sessionId == parsed.sessionId) {
+            _appendCaptureRecord(record.record);
+          }
+        }
+      }
+      _captureProvisionalRecords.clear();
+    }
+    _scheduleCaptureNotify();
+  }
+
+  void _consumeCaptureFragment(List<int> bytes, {required int generation}) {
+    if (generation != _connectionGeneration ||
+        !_captureNotificationsReady ||
+        !_captureReceiving ||
+        !_captureSupported ||
+        bytes.length < 16) {
+      return;
+    }
+    final sessionId = ByteData.sublistView(Uint8List.fromList(bytes))
+        .getUint32(2, Endian.little);
+    final knownSession = _captureStatus?.sessionId;
+    if (!_captureAwaitingStartStatus &&
+        (_captureStatus?.active != true || knownSession != sessionId)) {
+      return;
+    }
+    if (_captureAssemblySession != sessionId) {
+      _captureReassembler.reset(sessionId: sessionId);
+      _captureAssemblySession = sessionId;
+    }
+    final records = _captureReassembler.add(bytes);
+    if (_captureAwaitingStartStatus) {
+      _captureProvisionalRecords.addAll(
+        records.map((record) => (sessionId: sessionId, record: record)),
+      );
+      if (_captureProvisionalRecords.length > 256) {
+        _captureProvisionalRecords.removeRange(
+          0,
+          _captureProvisionalRecords.length - 256,
+        );
+      }
+    } else {
+      if (_captureStatus?.active == true && knownSession != null) {
+        for (final record in records) {
+          _appendCaptureRecord(record);
+        }
+      }
+    }
+    _scheduleCaptureNotify();
+  }
+
+  void _appendCaptureRecord(CaptureRecord record) {
+    _captureRowsDeviceId ??= _activeDeviceId;
+    if (_captureRecords.length == 2000) {
+      _captureRecords.removeAt(0);
+      _captureEvicted++;
+    }
+    _captureRecords.add(record);
+  }
+
+  @override
+  void clearCaptureRecords() {
+    _captureRecords.clear();
+    _captureEvicted = 0;
+    _captureRowsDeviceId = _activeDeviceId;
+    _scheduleCaptureNotify();
+  }
+
+  void _scheduleCaptureNotify() {
+    _captureNotifyTimer ??= Timer(const Duration(milliseconds: 100), () {
+      _captureNotifyTimer = null;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  bool _disposed = false;
+  bool _captureReceiving = false;
+  int? _captureAssemblySession;
+
+  void _resetCaptureConnection() {
+    _captureSettlingTimer?.cancel();
+    _captureExpiryTimer?.cancel();
+    _captureNotifyTimer?.cancel();
+    _captureNotifyTimer = null;
+    _captureSupported = false;
+    _captureBusy = false;
+    _captureStopping = false;
+    _captureNotificationsReady = false;
+    _captureReceiving = false;
+    _captureAwaitingStartStatus = false;
+    _captureProvisionalRecords.clear();
+    _captureOperation++;
+    _resetCaptureReassembly(preserveCounters: true);
+    _captureError = null;
+  }
+
+  void _resetCaptureReassembly({
+    required bool preserveCounters,
+    int? sessionId,
+  }) {
+    if (preserveCounters) {
+      _captureDiscardedBatchesBase += _captureReassembler.assemblyCount;
+      _captureDiscardedBatchesBase += _captureReassembler.discardedBatches;
+      _captureMalformedBatchesBase += _captureReassembler.malformedBatches;
+      _captureBatchGapsBase += _captureReassembler.batchGaps;
+      _captureRecordGapsBase += _captureReassembler.recordGaps;
+    }
+    _captureReassembler.reset(sessionId: sessionId);
+    _captureAssemblySession = sessionId;
+  }
+
+  @override
+  Future<void> runDiagnostics() async {
+    final id = _activeDeviceId;
+    final generation = _connectionGeneration;
+    if (_status != DeviceStatus.connected || id == null) return;
+    final previousRevision = _report?.revision;
+    try {
+      await _ble.writeCharacteristicWithResponse(
+        QualifiedCharacteristic(
+          deviceId: id,
+          serviceId: _serviceUuid,
+          characteristicId: _commandUuid,
+        ),
+        value: utf8.encode('netdiag'),
+      );
+      if (generation != _connectionGeneration) return;
+      _revisionBeforeCommand = previousRevision;
+      _diagnosticsRequested = _report?.revision == previousRevision;
+      _errorMessage = null;
+      notifyListeners();
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _setError('Could not start diagnostics: $error');
+      }
+    }
+  }
+
+  @override
+  Future<bool> ping(String host) =>
+      _writeRouteProbeCommand('ping $host 64', host);
+
+  @override
+  Future<bool> startMtr(String host) =>
+      _writeRouteProbeCommand('mtr $host', host);
+
+  @override
+  Future<bool> stopRouteProbe() async {
+    final id = _activeDeviceId;
+    final generation = _connectionGeneration;
+    if (_status != DeviceStatus.connected || id == null) {
+      _setError('Connect to a tester before stopping MTR.');
+      return false;
+    }
+    try {
+      await _ble.writeCharacteristicWithResponse(
+        QualifiedCharacteristic(
+          deviceId: id,
+          serviceId: _serviceUuid,
+          characteristicId: _commandUuid,
+        ),
+        value: utf8.encode('stop'),
+      );
+      return generation == _connectionGeneration;
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _setError('Could not stop MTR: $error');
+      }
+      return false;
+    }
+  }
+
+  Future<bool> _writeRouteProbeCommand(String command, String host) async {
+    final id = _activeDeviceId;
+    final generation = _connectionGeneration;
+    if (_status != DeviceStatus.connected || id == null) {
+      _setError('Connect to a tester before starting a route probe.');
+      return false;
+    }
+    if (!_validRouteProbeHost(host)) {
+      _setError(
+        'Enter an IPv4 address or DNS hostname (up to 253 characters).',
+      );
+      return false;
+    }
+    if (utf8.encode(command).length > _negotiatedAttMtu - 3) {
+      _setError(
+        'Destination is too long for the negotiated BLE MTU ($_negotiatedAttMtu bytes).',
+      );
+      return false;
+    }
+    if (_report?.section('routeProbe')?['active'] == true) {
+      _setError('A route probe is already active on the tester.');
+      return false;
+    }
+    try {
+      await _ble.writeCharacteristicWithResponse(
+        QualifiedCharacteristic(
+          deviceId: id,
+          serviceId: _serviceUuid,
+          characteristicId: _commandUuid,
+        ),
+        value: utf8.encode(command),
+      );
+      if (generation != _connectionGeneration) return false;
+      _errorMessage = null;
+      notifyListeners();
+      return true;
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _setError('Could not start route probe for $host: $error');
+      }
+      return false;
+    }
+  }
+
+  bool _validRouteProbeHost(String host) {
+    if (host.isEmpty || host.length > 253) return false;
+    final labels = host.endsWith('.')
+        ? host.substring(0, host.length - 1).split('.')
+        : host.split('.');
+    if (labels.isEmpty) return false;
+    final labelPattern = RegExp(
+      r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$',
+    );
+    return labels.every((label) => labelPattern.hasMatch(label));
+  }
+
+  void _setReport(EtherGallopReport report) {
+    if (_diagnosticsRequested && report.revision != _revisionBeforeCommand) {
+      _diagnosticsRequested = false;
+      _revisionBeforeCommand = null;
+    }
+    _report = report;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  void _setError(String message) {
+    _errorMessage = message;
+    notifyListeners();
+  }
+
+  void _trace(String message) {
+    if (kDebugMode) debugPrint('[EG-BLE-TRACE] $message');
+  }
+
+  String _connectionFailureMessage(
+    String name,
+    Object error, {
+    bool disconnected = false,
+  }) {
+    final message = error.toString().toLowerCase();
+    if (message.contains('timeout') || message.contains('timed out')) {
+      return 'Connection to $name timed out. Keep the tester nearby and powered on; retrying automatically.';
+    }
+    return disconnected
+        ? 'Connection to $name was lost. Move the tester nearby; retrying automatically.'
+        : 'Could not connect to $name. Make sure the tester is nearby and powered on; retrying automatically.';
+  }
+
+  String _bluetoothStatusMessage(BleStatus status) => switch (status) {
+    BleStatus.poweredOff => 'Turn on Bluetooth to connect to EtherGallop.',
+    BleStatus.unauthorized =>
+      'Allow Bluetooth access to connect to EtherGallop.',
+    BleStatus.unsupported => 'This device does not support Bluetooth LE.',
+    BleStatus.locationServicesDisabled =>
+      'Turn on Location Services to scan for EtherGallop.',
+    _ => 'Bluetooth is not ready.',
+  };
+
+  @override
+  void dispose() {
+    _connectionGeneration++;
+    _disposed = true;
+    _scanTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _captureSettlingTimer?.cancel();
+    _captureExpiryTimer?.cancel();
+    _captureNotifyTimer?.cancel();
+    unawaited(_statusSubscription?.cancel());
+    unawaited(_connectionEventsSubscription?.cancel());
+    unawaited(_scanSubscription?.cancel());
+    unawaited(_connectionSubscription?.cancel());
+    unawaited(_reportSubscription?.cancel());
+    unawaited(_captureSubscription?.cancel());
+    unawaited(_chunkFrames.close());
+    super.dispose();
+  }
+}

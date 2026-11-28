@@ -1,0 +1,551 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/ethergallop_report.dart';
+import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reactive_ble_platform_interface/reactive_ble_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _serviceId = '7B9E4D4E-1A6B-4E81-9A6D-454748000001';
+const _reportId = '7B9E4D4E-1A6B-4E81-9A6D-454748000002';
+const _commandId = '7B9E4D4E-1A6B-4E81-9A6D-454748000003';
+const _reportControlId = '7B9E4D4E-1A6B-4E81-9A6D-454748000004';
+const _captureStatusId = '7B9E4D4E-1A6B-4E81-9A6D-454748000005';
+const _captureStreamId = '7B9E4D4E-1A6B-4E81-9A6D-454748000006';
+const _reportJson =
+    '{"version":1,"revision":12,"data":{"linkUp":true,"ipv4Configured":true}}';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late ReactiveBlePlatform previousPlatform;
+
+  setUp(() {
+    previousPlatform = ReactiveBlePlatform.instance;
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  tearDown(() {
+    ReactiveBlePlatform.instance = previousPlatform;
+  });
+
+  test(
+    'waits for notification setup and restarts from a fresh revision',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform);
+      final client = EtherGallopBleClient(ble: ble);
+      final reportReady = Completer<void>();
+      client.addListener(() {
+        if (client.report != null && !reportReady.isCompleted) {
+          reportReady.complete();
+        }
+      });
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await reportReady.future.timeout(const Duration(seconds: 1));
+
+      expect(platform.notificationsEnabled, isTrue);
+      expect(ble.readCount, 3);
+      expect(ble.notificationsEnabledAtRead, [false, true, true]);
+      expect(ble.requests, [
+        ReportProtocol.chunkRequest(11, 0),
+        ReportProtocol.chunkRequest(12, 0),
+      ]);
+      expect(client.report?.revision, 12);
+      expect(client.errorMessage, isNull);
+    },
+  );
+
+  test('shows notification setup failure without requesting chunks', () async {
+    final platform = _FakeReactiveBlePlatform(
+      notificationError: StateError('CCCD write failed'),
+    );
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform);
+    final client = EtherGallopBleClient(ble: ble);
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await platform.notificationAttempted.future.timeout(
+      const Duration(seconds: 1),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(ble.readCount, 1);
+    expect(ble.notificationsEnabledAtRead, [false]);
+    expect(ble.requests, isEmpty);
+    expect(
+      client.errorMessage,
+      contains('Could not enable tester report notifications:'),
+    );
+  });
+
+  test('keeps diagnostics compatible when optional capture characteristics are absent', () async {
+    final platform = _FakeReactiveBlePlatform()
+      ..captureCharacteristicsPresent = false;
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform);
+    final client = EtherGallopBleClient(ble: ble);
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(client.captureSupported, isFalse);
+    expect(await client.startCapture(), isFalse);
+    expect(
+      ble.commands.where((command) => command.startsWith('capture_')),
+      isEmpty,
+    );
+    await client.runDiagnostics();
+    expect(ble.commands, contains('netdiag'));
+  });
+
+  test('writes valid route-probe commands and rejects invalid hosts', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform);
+    final client = EtherGallopBleClient(ble: ble);
+    final reportReady = Completer<void>();
+    client.addListener(() {
+      if (client.report != null && !reportReady.isCompleted) {
+        reportReady.complete();
+      }
+    });
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await reportReady.future.timeout(const Duration(seconds: 1));
+
+    expect(ble.requestedMtu, 517);
+    expect(await client.ping('1.1.1.1'), isTrue);
+    expect(await client.startMtr('google.com'), isTrue);
+    expect(await client.stopRouteProbe(), isTrue);
+    expect(await client.ping('invalid host'), isFalse);
+    expect(ble.commands, ['ping 1.1.1.1 64', 'mtr google.com', 'stop']);
+    expect(client.errorMessage, contains('IPv4 address or DNS hostname'));
+  });
+
+  test('subscribes first and preserves fragments before start status confirms session', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform);
+    final client = EtherGallopBleClient(ble: ble);
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(client.captureSupported, isTrue);
+    expect(platform.captureNotificationsEnabled, isTrue);
+    expect(ble.captureStatusReads, greaterThan(0));
+
+    final statusGate = Completer<void>();
+    ble.captureStatusGate = statusGate;
+    final started = client.startCapture();
+    await Future<void>.delayed(Duration.zero);
+    platform.emitCapture(_captureFragment(7, 0, 10));
+    await Future<void>.delayed(Duration.zero);
+    statusGate.complete();
+    expect(await started, isTrue);
+    ble.captureStatusGate = null;
+    platform.emitCapture(_captureFragment(7, 10, 8));
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(client.captureStatus?.active, isTrue);
+    expect(client.captureRecords, hasLength(1));
+    expect(await client.stopCapture(), isTrue);
+    expect(client.captureStatus?.active, isFalse);
+    expect(client.captureRecords, hasLength(1));
+    expect(await client.startCapture(), isTrue);
+    expect(client.captureStatus?.sessionId, 8);
+    expect(client.captureRecords, isEmpty);
+    expect(ble.commands, contains('capture_start'));
+    expect(ble.commands, contains('capture_stop'));
+  });
+
+  test(
+    'rejects short capture status and does not restart after disconnect',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform)..shortCaptureStatus = true;
+      final client = EtherGallopBleClient(ble: ble);
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(client.captureError, contains('expected 32'));
+      expect(ble.commands.where((x) => x == 'capture_start'), isEmpty);
+      ble.shortCaptureStatus = false;
+      await client.refreshCaptureStatus();
+      expect(await client.startCapture(), isTrue);
+      ble.disconnect();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(ble.commands.where((x) => x == 'capture_start'), hasLength(1));
+    },
+  );
+
+  test('failed capture stop retains active state and can be retried', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform);
+    final client = EtherGallopBleClient(ble: ble);
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(await client.startCapture(), isTrue);
+    ble.failCaptureStop = true;
+    expect(await client.stopCapture(), isFalse);
+    expect(client.captureBusy, isFalse);
+    expect(client.captureStatus?.active, isTrue);
+    expect(client.captureError, contains('Could not stop capture'));
+    ble.failCaptureStop = false;
+    expect(await client.stopCapture(), isTrue);
+  });
+}
+
+class _FakeReactiveBlePlatform extends ReactiveBlePlatform {
+  _FakeReactiveBlePlatform({this.notificationError});
+
+  final Object? notificationError;
+  final StreamController<CharacteristicValue> _characteristicValues =
+      StreamController<CharacteristicValue>.broadcast(sync: true);
+  final Completer<void> notificationAttempted = Completer<void>();
+  bool notificationsEnabled = false;
+  bool captureNotificationsEnabled = false;
+  bool captureCharacteristicsPresent = true;
+
+  @override
+  Stream<CharacteristicValue> get charValueUpdateStream =>
+      _characteristicValues.stream;
+
+  @override
+  Stream<void> subscribeToNotifications(CharacteristicInstance characteristic) {
+    return Stream<void>.multi((controller) {
+      if (!notificationAttempted.isCompleted) {
+        notificationAttempted.complete();
+      }
+      if (notificationError case final error?) {
+        controller.addError(error);
+        controller.close();
+        return;
+      }
+      notificationsEnabled = true;
+      if (characteristic.characteristicId == Uuid.parse(_captureStreamId)) {
+        captureNotificationsEnabled = true;
+      }
+      controller.add(null);
+      controller.close();
+    });
+  }
+
+  void emit(List<int> bytes) {
+    _characteristicValues.add(
+      CharacteristicValue(
+        characteristic: _reportInstance,
+        result:
+            Result<
+              List<int>,
+              GenericFailure<CharacteristicValueUpdateError>?
+            >.success(bytes),
+      ),
+    );
+  }
+
+  void emitCapture(List<int> bytes) {
+    _characteristicValues.add(
+      CharacteristicValue(
+        characteristic: _captureInstance,
+        result:
+            Result<
+              List<int>,
+              GenericFailure<CharacteristicValueUpdateError>?
+            >.success(bytes),
+      ),
+    );
+  }
+
+  Future<void> close() => _characteristicValues.close();
+}
+
+class _FakeFlutterReactiveBle implements FlutterReactiveBle {
+  _FakeFlutterReactiveBle(this.platform);
+
+  final _FakeReactiveBlePlatform platform;
+  final List<List<int>> requests = [];
+  final List<String> commands = [];
+  final List<bool> notificationsEnabledAtRead = [];
+  var readCount = 0;
+  int? requestedMtu;
+  int captureStatusReads = 0;
+  bool shortCaptureStatus = false;
+  bool captureActive = false;
+  int captureSessionId = 6;
+  Completer<void>? captureStatusGate;
+  bool failCaptureStop = false;
+  StreamController<ConnectionStateUpdate>? _connectionController;
+
+  @override
+  Stream<BleStatus> get statusStream => const Stream.empty();
+
+  @override
+  Stream<ConnectionStateUpdate> get connectedDeviceStream =>
+      const Stream.empty();
+
+  @override
+  Stream<CharacteristicValue> get characteristicValueStream async* {
+    yield* platform.charValueUpdateStream;
+  }
+
+  @override
+  Stream<ConnectionStateUpdate> connectToDevice({
+    required String id,
+    Map<Uuid, List<Uuid>>? servicesWithCharacteristicsToDiscover,
+    Duration? connectionTimeout,
+  }) {
+    _connectionController = StreamController<ConnectionStateUpdate>();
+    scheduleMicrotask(
+      () => _connectionController?.add(
+        ConnectionStateUpdate(
+          deviceId: id,
+          connectionState: DeviceConnectionState.connected,
+          failure: null,
+        ),
+      ),
+    );
+    return _connectionController!.stream;
+  }
+
+  void disconnect() => _connectionController?.add(
+    ConnectionStateUpdate(
+      deviceId: 'tester',
+      connectionState: DeviceConnectionState.disconnected,
+      failure: null,
+    ),
+  );
+
+  @override
+  Future<List<DiscoveredService>> discoverServices(String deviceId) async => [
+    DiscoveredService(
+      serviceId: Uuid.parse(_serviceId),
+      serviceInstanceId: 'service-instance',
+      characteristicIds: [
+        Uuid.parse(_reportId),
+        Uuid.parse(_commandId),
+        Uuid.parse(_reportControlId),
+        if (platform.captureCharacteristicsPresent) ...[
+          Uuid.parse(_captureStatusId),
+          Uuid.parse(_captureStreamId),
+        ],
+      ],
+      // Capture stream and status are optional on older firmware.
+      characteristics: [
+        DiscoveredCharacteristic(
+          characteristicId: Uuid.parse(_reportId),
+          characteristicInstanceId: 'report-instance',
+          serviceId: Uuid.parse(_serviceId),
+          isReadable: true,
+          isWritableWithResponse: false,
+          isWritableWithoutResponse: false,
+          isNotifiable: true,
+          isIndicatable: false,
+        ),
+        if (platform.captureCharacteristicsPresent)
+          DiscoveredCharacteristic(
+            characteristicId: Uuid.parse(_captureStatusId),
+            characteristicInstanceId: 'capture-status-instance',
+            serviceId: Uuid.parse(_serviceId),
+            isReadable: true,
+            isWritableWithResponse: false,
+            isWritableWithoutResponse: false,
+            isNotifiable: false,
+            isIndicatable: false,
+          ),
+        if (platform.captureCharacteristicsPresent)
+          DiscoveredCharacteristic(
+            characteristicId: Uuid.parse(_captureStreamId),
+            characteristicInstanceId: 'capture-stream-instance',
+            serviceId: Uuid.parse(_serviceId),
+            isReadable: false,
+            isWritableWithResponse: false,
+            isWritableWithoutResponse: false,
+            isNotifiable: true,
+            isIndicatable: false,
+          ),
+      ],
+    ),
+  ];
+
+  @override
+  Future<int> requestMtu({required String deviceId, required int mtu}) async {
+    requestedMtu = mtu;
+    return mtu;
+  }
+
+  @override
+  Future<List<int>> readCharacteristic(
+    QualifiedCharacteristic characteristic,
+  ) async {
+    if (characteristic.characteristicId == Uuid.parse(_captureStatusId)) {
+      captureStatusReads++;
+      if (captureActive && captureStatusGate != null) {
+        await captureStatusGate!.future;
+      }
+      final data = _captureStatus(captureActive, captureSessionId);
+      return shortCaptureStatus ? data.sublist(0, 22) : data;
+    }
+    readCount++;
+    notificationsEnabledAtRead.add(platform.notificationsEnabled);
+    return _descriptor(readCount < 3 ? 11 : 12);
+  }
+
+  @override
+  Future<void> writeCharacteristicWithResponse(
+    QualifiedCharacteristic characteristic, {
+    required List<int> value,
+  }) async {
+    expect(platform.notificationsEnabled, isTrue);
+    if (characteristic.characteristicId == Uuid.parse(_commandId)) {
+      final command = utf8.decode(value);
+      commands.add(command);
+      if (command == 'capture_start') {
+        if (!captureActive) captureSessionId++;
+        captureActive = true;
+      }
+      if (command == 'capture_stop') {
+        if (failCaptureStop) throw StateError('write rejected');
+        captureActive = false;
+      }
+      return;
+    }
+    requests.add(value);
+    final request = ByteData.sublistView(Uint8List.fromList(value));
+    final revision = request.getUint32(0, Endian.little);
+    if (revision == 11) {
+      platform.emit(_frame(12, 0, 0, 0, const []));
+    } else {
+      platform.emit(
+        _frame(
+          12,
+          0,
+          1,
+          utf8.encode(_reportJson).length,
+          utf8.encode(_reportJson),
+        ),
+      );
+    }
+  }
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final _reportInstance = CharacteristicInstance(
+  characteristicId: Uuid.parse(_reportId),
+  characteristicInstanceId: 'report-instance',
+  serviceId: Uuid.parse(_serviceId),
+  serviceInstanceId: 'service-instance',
+  deviceId: 'tester',
+);
+
+final _captureInstance = CharacteristicInstance(
+  characteristicId: Uuid.parse(_captureStreamId),
+  characteristicInstanceId: 'capture-stream-instance',
+  serviceId: Uuid.parse(_serviceId),
+  serviceInstanceId: 'service-instance',
+  deviceId: 'tester',
+);
+
+List<int> _captureStatus(bool active, int sessionId) {
+  final bytes = Uint8List(32);
+  ByteData.sublistView(bytes)
+    ..setUint8(0, 1)
+    ..setUint8(1, active ? 1 : 0)
+    ..setUint32(4, sessionId, Endian.little)
+    ..setUint16(30, 32, Endian.little);
+  return bytes;
+}
+
+List<int> _captureFragment(int sessionId, int offset, int count) {
+  final batch = Uint8List(18);
+  ByteData.sublistView(batch)
+    ..setUint32(0, 1, Endian.little)
+    ..setUint32(4, 123, Endian.little)
+    ..setUint16(12, 0, Endian.little)
+    ..setUint16(14, 0, Endian.little)
+    ..setUint8(16, 0)
+    ..setUint8(17, 0);
+  final bytes = Uint8List(16 + count);
+  final data = ByteData.sublistView(bytes);
+  final isFirst = offset == 0;
+  final isLast = offset + count == batch.length;
+  data
+    ..setUint8(0, 1)
+    ..setUint8(1, (isFirst ? 1 : 0) | (isLast ? 2 : 0))
+    ..setUint32(2, sessionId, Endian.little)
+    ..setUint32(6, 0, Endian.little)
+    ..setUint16(10, offset, Endian.little)
+    ..setUint16(12, batch.length, Endian.little);
+  bytes.setRange(16, bytes.length, batch, offset);
+  return bytes;
+}
+
+List<int> _descriptor(int revision) {
+  final bytes = Uint8List(12);
+  ByteData.sublistView(bytes)
+    ..setUint32(0, revision, Endian.little)
+    ..setUint16(4, 0xffff, Endian.little)
+    ..setUint16(6, 1, Endian.little)
+    ..setUint32(8, utf8.encode(_reportJson).length, Endian.little);
+  return bytes;
+}
+
+List<int> _frame(
+  int revision,
+  int index,
+  int count,
+  int totalLength,
+  List<int> payload,
+) {
+  final bytes = Uint8List(12 + payload.length);
+  ByteData.sublistView(bytes)
+    ..setUint32(0, revision, Endian.little)
+    ..setUint16(4, index, Endian.little)
+    ..setUint16(6, count, Endian.little)
+    ..setUint32(8, totalLength, Endian.little);
+  bytes.setRange(12, bytes.length, payload);
+  return bytes;
+}
