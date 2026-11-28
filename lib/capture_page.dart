@@ -725,7 +725,7 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
                     _detail(
                       context,
                       'Timestamp',
-                      '${_relative(widget.relativeTimestampUs)} s',
+                      _relative(widget.relativeTimestampUs),
                       mono: true,
                     ),
                     _detail(

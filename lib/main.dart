@@ -22,18 +22,31 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  static const _tabTransitionDuration = Duration(milliseconds: 260);
   late final EtherGallopClient _client;
+  late final PageController _pageController;
   int _tabIndex = 0;
+
+  void _selectTab(int index) {
+    if (index == _tabIndex || index < 0 || index > 2) return;
+    _pageController.animateToPage(
+      index,
+      duration: _tabTransitionDuration,
+      curve: Curves.easeInOutCubic,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     _client = widget.client ?? EtherGallopBleClient();
+    _pageController = PageController();
     unawaited(_client.initialize());
   }
 
   @override
   void dispose() {
+    _pageController.dispose();
     _client.dispose();
     super.dispose();
   }
@@ -54,8 +67,7 @@ class _MyAppState extends State<MyApp> {
         child: child!,
       ),
       // CupertinoTabScaffold requires a CupertinoTabBar, so CNTabBar is
-      // hosted manually: IndexedStack keeps each tab's state (and its own
-      // nested Navigator via CupertinoTabView), CNTabBar sits underneath.
+      // hosted manually while PageView provides native interactive swipes.
       home: CupertinoPageScaffold(
         backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
 
@@ -63,30 +75,16 @@ class _MyAppState extends State<MyApp> {
           fit: StackFit.expand,
           children: [
             Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onHorizontalDragEnd: (details) {
-                  final velocity = details.primaryVelocity ?? 0;
-
-                  // Ignore small, accidental horizontal movements.
-                  if (velocity.abs() < 200) return;
-
-                  if (velocity < 0 && _tabIndex < 2) {
-                    // Swipe left: next page.
-                    setState(() => _tabIndex = _tabIndex + 1);
-                  } else if (velocity > 0 && _tabIndex > 0) {
-                    // Swipe right: previous page.
-                    setState(() => _tabIndex = _tabIndex - 1);
-                  }
+              child: PageView(
+                controller: _pageController,
+                onPageChanged: (index) {
+                  if (index != _tabIndex) setState(() => _tabIndex = index);
                 },
-                child: IndexedStack(
-                  index: _tabIndex,
-                  children: [
-                    DashboardPage(client: _client),
-                    RouteProbePage(client: _client),
-                    CapturePage(client: _client),
-                  ],
-                ),
+                children: [
+                  _KeepAlivePage(child: DashboardPage(client: _client)),
+                  _KeepAlivePage(child: RouteProbePage(client: _client)),
+                  _KeepAlivePage(child: CapturePage(client: _client)),
+                ],
               ),
             ),
             Positioned(
@@ -106,13 +104,34 @@ class _MyAppState extends State<MyApp> {
                   ),
                 ],
                 currentIndex: _tabIndex,
-                onTap: (index) => setState(() => _tabIndex = index),
+                onTap: _selectTab,
               ),
             ),
           ],
         ),
       ),
     );
+  }
+}
+
+class _KeepAlivePage extends StatefulWidget {
+  const _KeepAlivePage({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlivePage> createState() => _KeepAlivePageState();
+}
+
+class _KeepAlivePageState extends State<_KeepAlivePage>
+    with AutomaticKeepAliveClientMixin<_KeepAlivePage> {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
 

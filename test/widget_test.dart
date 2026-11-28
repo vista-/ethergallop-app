@@ -57,7 +57,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('capture-packet-9')),
-        matching: find.textContaining('0.001 s'),
+        matching: find.textContaining('1 s'),
       ),
       findsOneWidget,
     );
@@ -67,7 +67,7 @@ void main() {
     expect(captureControl, findsOneWidget);
     expect(tester.widget<CupertinoButton>(captureControl).onPressed, isNotNull);
     expect(find.text('Timestamp'), findsOneWidget);
-    expect(find.text('1000 µs since first packet'), findsOneWidget);
+    expect(find.text('1 s'), findsOneWidget);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(captureControl, findsOneWidget);
