@@ -4,8 +4,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
-import 'route_probe_controller.dart';
-import 'route_probe_logic.dart';
+import 'package:ethergallop/features/route/route_probe_controller.dart';
+import 'package:ethergallop/features/route/route_probe_logic.dart';
 
 enum _Destination { gateway, cloudflare, google, custom }
 

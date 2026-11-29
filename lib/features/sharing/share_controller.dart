@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 
-import 'ethergallop_ble_client.dart';
-import 'share_export.dart';
-import 'share_report.dart';
+import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/features/sharing/share_export.dart';
+import 'package:ethergallop/features/sharing/share_report.dart';
 
 /// Describes one action in the share sheet.
 enum ShareAction { markdown, pdf, pcap }

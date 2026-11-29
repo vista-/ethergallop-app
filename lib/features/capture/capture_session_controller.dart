@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import 'ethergallop_ble_client.dart';
+import 'package:ethergallop/ethergallop_ble_client.dart';
 
 /// Owns capture commands and stops an active session when the app backgrounds.
 class CaptureSessionController extends ChangeNotifier

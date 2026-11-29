@@ -1,4 +1,4 @@
-import 'package:ethergallop/share_export.dart';
+import 'package:ethergallop/features/sharing/share_export.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

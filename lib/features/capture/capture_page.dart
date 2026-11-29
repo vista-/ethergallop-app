@@ -4,10 +4,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' as material;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
-import 'capture.dart';
-import 'capture_display_controller.dart';
-import 'capture_session_controller.dart';
-import 'ethergallop_ble_client.dart';
+import 'package:ethergallop/capture.dart';
+import 'package:ethergallop/features/capture/capture_display_controller.dart';
+import 'package:ethergallop/features/capture/capture_session_controller.dart';
+import 'package:ethergallop/ethergallop_ble_client.dart';
 
 bool _captureUsesMaterial(BuildContext context) =>
     material.Theme.of(context).platform == TargetPlatform.android &&

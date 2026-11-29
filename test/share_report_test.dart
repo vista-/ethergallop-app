@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ethergallop/capture.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
-import 'package:ethergallop/share_report.dart';
+import 'package:ethergallop/features/sharing/share_report.dart';
 
 void main() {
   test('status report includes connection and all report sections', () {

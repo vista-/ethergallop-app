@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'package:ethergallop/ethergallop_ble_client.dart';
-import 'package:ethergallop/route_probe_page.dart';
-import 'package:ethergallop/route_probe_controller.dart';
-import 'package:ethergallop/capture_page.dart';
-import 'package:ethergallop/capture_session_controller.dart';
-import 'package:ethergallop/share_controller.dart';
+import 'package:ethergallop/features/route/route_probe_page.dart';
+import 'package:ethergallop/features/route/route_probe_controller.dart';
+import 'package:ethergallop/features/capture/capture_page.dart';
+import 'package:ethergallop/features/capture/capture_session_controller.dart';
+import 'package:ethergallop/features/sharing/share_controller.dart';
 import 'package:ethergallop/features/dashboard/dashboard_page.dart';
 
 export 'package:ethergallop/features/dashboard/dashboard_page.dart'

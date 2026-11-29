@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ethergallop/pcap_export.dart';
+import 'package:ethergallop/features/sharing/pcap_export.dart';
 import 'package:ethergallop/capture.dart';
 
 CaptureRecord record(int timestamp, List<int> bytes, int originalLength) =>

@@ -151,7 +151,7 @@ Do not edit the three pre-existing handover changes.
 | R8c2 | Add an Android runtime permission request flow. | Scan and connect wait for permission. Denial and retry tests pass. | Complete after unit checks |
 | R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets signing. | Application ID set; device and signing work needed |
 | R9a | Move app and dashboard files into owner folders. | Imports resolve. App and dashboard tests pass. | Complete |
-| R9b | Group route, capture, and sharing files by feature. | Imports resolve. Feature tests pass. | Ready after R9a |
+| R9b | Group route, capture, and sharing files by feature. | Imports resolve. Feature tests pass. | Complete |
 | R9c | Group pure protocol files and the BLE adapter by owner. | Dependency direction stays stable. Protocol and BLE tests pass. | Ready after R9b |
 | R9d | Align tests with moved source files and remove unused import shims. | All tests pass. Test names show ownership. | Ready after R9c |
 
@@ -244,3 +244,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Added runtime permission gates for scan and connection. Denial and retry tests pass. Device checks remain.
 - 2026-11-29: Set the Android application ID and namespace to `horse.ip.ethergallop` as the owner specified.
 - 2026-11-29: Moved app composition and dashboard files into owner folders. All 149 tests pass.
+- 2026-11-29: Moved Route, Capture, and sharing files into feature folders. All 149 tests pass.

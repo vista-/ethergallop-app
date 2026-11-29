@@ -4,7 +4,7 @@ import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
 import 'package:ethergallop/app/main.dart';
 import 'package:ethergallop/capture.dart';
-import 'package:ethergallop/capture_page.dart';
+import 'package:ethergallop/features/capture/capture_page.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';

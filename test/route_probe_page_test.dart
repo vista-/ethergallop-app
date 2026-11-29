@@ -4,9 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
-import 'package:ethergallop/route_probe_page.dart';
-import 'package:ethergallop/route_probe_controller.dart';
-import 'package:ethergallop/route_probe_logic.dart';
+import 'package:ethergallop/features/route/route_probe_page.dart';
+import 'package:ethergallop/features/route/route_probe_controller.dart';
+import 'package:ethergallop/features/route/route_probe_logic.dart';
 
 class _Client extends EtherGallopClient {
   EtherGallopReport? reportValue;
