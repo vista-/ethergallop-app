@@ -136,7 +136,8 @@ Do not edit the three pre-existing handover changes.
 | R4b | Extract report transfer orchestration from the BLE client. | Revision, retry, and reconnect tests pass. | Complete |
 | R5a | Extract dashboard connectivity progress state. | Progress tests pass. The build method has no timer side effects. | Complete |
 | R5b | Extract share title and action orchestration. | Share tests pass. App root keeps the sheet and navigation. | Complete |
-| R5c | Split dashboard widgets into feature files. | Layout tests pass without visible changes. | Ready after R5b |
+| R5c | Move dashboard widgets out of the app root. | Layout tests pass without visible changes. | Complete |
+| R5d | Split dashboard panels by feature. | Panel tests pass without visible changes. | Ready |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Complete |
 | R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Capture, report, and route comments done; more work remains |
 | R8 | Prepare Android configuration and platform views after owner decisions. | Android BLE and share work on a device. | Decision pending |
@@ -182,3 +183,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Documented BLE snapshot, start operation, and provisional packet guards.
 - 2026-11-29: Moved share title, Markdown, and export actions out of the app root.
 - 2026-11-29: Documented DNS and network control decoders. All 36 focused capture tests pass.
+- 2026-11-29: Moved the dashboard page and panels out of the app root.
