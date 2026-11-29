@@ -224,6 +224,7 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 
 ## Progress log
 
+- 2026-11-30: Built and launched the debug app on a connected iPhone 15 Pro. BLE connected and a report transfer completed. Manual view and export checks remain.
 - 2026-11-29: Recorded the source map and change risks after the baseline review.
 - 2026-11-29: Reviewed source and test folders. Added staged moves by feature and owner.
 - 2026-11-29: Added a Material Android shell and share UI. All 140 tests pass. Feature pages still need Material controls.
