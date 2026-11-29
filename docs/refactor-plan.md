@@ -143,12 +143,12 @@ Do not edit the three pre-existing handover changes.
 | R5d | Split dashboard panels by feature. | Panel tests pass without visible changes. | Complete |
 | R5e | Move shared dashboard widgets into a common view file. | Feature panels use common views without cross-feature imports. | Complete |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Complete |
-| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Complete after public API audit |
+| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Complete |
 | R8a | Add a Material app shell on Android. | Platform widget tests pass. iOS shell stays stable. | Complete |
 | R8b1 | Add Material controls for Status, Route, and Capture. | Feature tests pass on Android and iOS. | Complete |
-| R8b2 | Review Android colors, typography, spacing, and scroll behavior. | Android views use Material theme values. Narrow view tests pass. | Complete after widget checks |
+| R8b2 | Review Android colors, typography, spacing, and scroll behavior. | Android views use Material theme values. Narrow view tests pass. | Complete |
 | R8c1 | Declare Android Bluetooth permissions. | Manifest parses and matches plugin and Android guidance. | Complete |
-| R8c2 | Add an Android runtime permission request flow. | Scan and connect wait for permission. Denial and retry tests pass. | Complete after unit checks |
+| R8c2 | Add an Android runtime permission request flow. | Scan and connect wait for permission. Denial and retry tests pass. | Complete |
 | R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets signing. | Application ID set; device and signing work needed |
 | R9a | Move app and dashboard files into owner folders. | Imports resolve. App and dashboard tests pass. | Complete |
 | R9b | Group route, capture, and sharing files by feature. | Imports resolve. Feature tests pass. | Complete |
