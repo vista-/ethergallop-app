@@ -153,7 +153,7 @@ Do not edit the three pre-existing handover changes.
 | R9a | Move app and dashboard files into owner folders. | Imports resolve. App and dashboard tests pass. | Complete |
 | R9b | Group route, capture, and sharing files by feature. | Imports resolve. Feature tests pass. | Complete |
 | R9c | Group pure protocol files and the BLE adapter by owner. | Dependency direction stays stable. Protocol and BLE tests pass. | Complete |
-| R9d | Align tests with moved source files and remove unused import shims. | All tests pass. Test names show ownership. | Ready after R9c |
+| R9d | Align tests with moved source files and remove unused import shims. | All tests pass. Test names show ownership. | Complete |
 
 ## Verification for each chunk
 
@@ -186,6 +186,21 @@ Move tests with the related source in small steps. Keep broad app tests as integ
 Use import shims only while callers move. Remove each shim when it has no callers.
 Do not split a large source file only because it is large. Split it when one owner or contract is clear.
 Do not mix these file moves with Android view changes.
+
+### Current source layout
+
+| Folder | Owner |
+| --- | --- |
+| `lib/app/` | App setup and navigation. |
+| `lib/features/dashboard/` | Status views and connectivity progress. |
+| `lib/features/route/` | Route view, controller, and report text. |
+| `lib/features/capture/` | Capture view and session state. |
+| `lib/features/sharing/` | Report export and share actions. |
+| `lib/domain/` | Capture, report, and protocol data. |
+| `lib/data/ble/` | Bluetooth access and report transfer. |
+
+Focused tests use the same owners under `test/`. Broad app tests stay at the test root.
+`lib/main.dart` stays as the Flutter entry point. No other import shim remains.
 
 ## Android delivery checks
 
@@ -246,3 +261,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Moved app composition and dashboard files into owner folders. All 149 tests pass.
 - 2026-11-29: Moved Route, Capture, and sharing files into feature folders. All 149 tests pass.
 - 2026-11-29: Moved protocol files into `lib/domain/` and BLE files into `lib/data/ble/`. All 149 tests pass.
+- 2026-11-29: Moved focused tests to owner folders. No import shim remains beyond the app entry point. All 149 tests pass.
