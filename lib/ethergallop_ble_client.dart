@@ -7,6 +7,7 @@ import 'package:reactive_ble_platform_interface/reactive_ble_platform_interface.
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'capture.dart';
+import 'capture_store.dart';
 import 'ethergallop_report.dart';
 
 const _serviceId = '7B9E4D4E-1A6B-4E81-9A6D-454748000001';
@@ -94,18 +95,10 @@ class EtherGallopBleClient extends EtherGallopClient {
   bool _captureAwaitingStartStatus = false;
   CaptureStatus? _captureStatus;
   String? _captureError;
-  int _captureEvicted = 0;
-  String? _captureRowsDeviceId;
-  final List<CaptureRecord> _captureRecords = [];
-  int? _captureFirstTimestampUs;
-  final CaptureReassembler _captureReassembler = CaptureReassembler();
+  final CaptureStore _captureStore = CaptureStore();
   final List<({int sessionId, CaptureRecord record})>
   _captureProvisionalRecords = [];
   int _captureOperation = 0;
-  int _captureDiscardedBatchesBase = 0;
-  int _captureMalformedBatchesBase = 0;
-  int _captureBatchGapsBase = 0;
-  int _captureRecordGapsBase = 0;
   Timer? _captureNotifyTimer;
   Timer? _captureSettlingTimer;
   Timer? _captureExpiryTimer;
@@ -173,25 +166,21 @@ class EtherGallopBleClient extends EtherGallopClient {
   @override
   CaptureStatus? get captureStatus => _captureStatus;
   @override
-  List<CaptureRecord> get captureRecords => List.unmodifiable(_captureRecords);
+  List<CaptureRecord> get captureRecords => _captureStore.records;
   @override
-  int? get captureFirstTimestampUs => _captureFirstTimestampUs;
+  int? get captureFirstTimestampUs => _captureStore.firstTimestampUs;
   @override
   String? get captureError => _captureError;
   @override
-  int get captureEvicted => _captureEvicted;
+  int get captureEvicted => _captureStore.evicted;
   @override
-  int get captureDiscardedBatches =>
-      _captureDiscardedBatchesBase + _captureReassembler.discardedBatches;
+  int get captureDiscardedBatches => _captureStore.discardedBatches;
   @override
-  int get captureMalformedBatches =>
-      _captureMalformedBatchesBase + _captureReassembler.malformedBatches;
+  int get captureMalformedBatches => _captureStore.malformedBatches;
   @override
-  int get captureBatchGaps =>
-      _captureBatchGapsBase + _captureReassembler.batchGaps;
+  int get captureBatchGaps => _captureStore.batchGaps;
   @override
-  int get captureRecordGaps =>
-      _captureRecordGapsBase + _captureReassembler.recordGaps;
+  int get captureRecordGaps => _captureStore.recordGaps;
 
   @override
   Future<void> initialize() async {
@@ -332,12 +321,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     final generation = ++_connectionGeneration;
-    if (_captureRowsDeviceId != null && _captureRowsDeviceId != id) {
-      _captureRecords.clear();
-      _captureFirstTimestampUs = null;
-      _captureEvicted = 0;
-      _captureRowsDeviceId = null;
-    }
+    _captureStore.connectDevice(id);
     _trace('connect[$generation]: starting');
     await _connectionSubscription?.cancel();
     await _reportSubscription?.cancel();
@@ -609,9 +593,9 @@ class EtherGallopBleClient extends EtherGallopClient {
             _captureExpiryTimer = Timer.periodic(const Duration(seconds: 1), (
               _,
             ) {
-              final before = _captureReassembler.discardedBatches;
-              _captureReassembler.expire();
-              if (before != _captureReassembler.discardedBatches) {
+              final before = _captureStore.reassembler.discardedBatches;
+              _captureStore.reassembler.expire();
+              if (before != _captureStore.reassembler.discardedBatches) {
                 _scheduleCaptureNotify();
               }
             });
@@ -956,9 +940,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     _captureReceiving = true;
     _captureProvisionalRecords.clear();
     _captureAssemblySession = null;
-    _captureDiscardedBatchesBase = _captureMalformedBatchesBase =
-        _captureBatchGapsBase = _captureRecordGapsBase = 0;
-    _captureReassembler.reset();
+    _captureStore.resetForStart();
     _captureError = null;
     notifyListeners();
     try {
@@ -1160,10 +1142,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     if (_captureAwaitingStartStatus &&
         previousSession != null &&
         previousSession != parsed.sessionId) {
-      _captureRecords.clear();
-      _captureFirstTimestampUs = null;
-      _captureEvicted = 0;
-      _captureRowsDeviceId = id;
+      _captureStore.startReportedSession(id);
     }
     _captureStatus = parsed;
     if (_captureAwaitingStartStatus) {
@@ -1196,10 +1175,10 @@ class EtherGallopBleClient extends EtherGallopClient {
       return;
     }
     if (_captureAssemblySession != sessionId) {
-      _captureReassembler.reset(sessionId: sessionId);
+      _captureStore.reassembler.reset(sessionId: sessionId);
       _captureAssemblySession = sessionId;
     }
-    final records = _captureReassembler.add(bytes);
+    final records = _captureStore.reassembler.add(bytes);
     if (_captureAwaitingStartStatus) {
       _captureProvisionalRecords.addAll(
         records.map((record) => (sessionId: sessionId, record: record)),
@@ -1221,21 +1200,12 @@ class EtherGallopBleClient extends EtherGallopClient {
   }
 
   void _appendCaptureRecord(CaptureRecord record) {
-    _captureRowsDeviceId ??= _activeDeviceId;
-    _captureFirstTimestampUs ??= record.timestampUs;
-    if (_captureRecords.length == 2000) {
-      _captureRecords.removeAt(0);
-      _captureEvicted++;
-    }
-    _captureRecords.add(record);
+    _captureStore.add(record, deviceId: _activeDeviceId);
   }
 
   @override
   void clearCaptureRecords() {
-    _captureRecords.clear();
-    _captureFirstTimestampUs = null;
-    _captureEvicted = 0;
-    _captureRowsDeviceId = _activeDeviceId;
+    _captureStore.clear(deviceId: _activeDeviceId);
     _scheduleCaptureNotify();
   }
 
@@ -1271,14 +1241,10 @@ class EtherGallopBleClient extends EtherGallopClient {
     required bool preserveCounters,
     int? sessionId,
   }) {
-    if (preserveCounters) {
-      _captureDiscardedBatchesBase += _captureReassembler.assemblyCount;
-      _captureDiscardedBatchesBase += _captureReassembler.discardedBatches;
-      _captureMalformedBatchesBase += _captureReassembler.malformedBatches;
-      _captureBatchGapsBase += _captureReassembler.batchGaps;
-      _captureRecordGapsBase += _captureReassembler.recordGaps;
-    }
-    _captureReassembler.reset(sessionId: sessionId);
+    _captureStore.resetReassembly(
+      preserveCounters: preserveCounters,
+      sessionId: sessionId,
+    );
     _captureAssemblySession = sessionId;
   }
 
