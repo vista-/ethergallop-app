@@ -5,6 +5,7 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
 import 'package:ethergallop/route_probe_page.dart';
+import 'package:ethergallop/route_probe_logic.dart';
 
 class _Client extends EtherGallopClient {
   EtherGallopReport? reportValue;
@@ -49,6 +50,57 @@ class _Client extends EtherGallopClient {
 }
 
 void main() {
+  test('route CLI formatter preserves exact output and sorts MTR hops', () {
+    final pingStats = RouteProbeStats()
+      ..record(2)
+      ..record(null);
+    final hopOne = RouteProbeStats()
+      ..responder = '192.168.1.1'
+      ..record(4);
+    final hopTwo = RouteProbeStats()..record(null);
+
+    final report = buildRouteProbeCliReport(
+      mtrStats: {2: hopTwo, 1: hopOne},
+      mtrHost: '192.168.1.1',
+      pingHistory: [
+        RoutePingResult(
+          number: 1,
+          time: DateTime.utc(2026),
+          status: 'Reply',
+          responder: '192.168.1.1',
+          rttMs: 2,
+        ),
+        RoutePingResult(
+          number: 2,
+          time: DateTime.utc(2026),
+          status: 'Request timed out',
+          responder: '',
+          rttMs: null,
+        ),
+      ],
+      pingHost: '192.168.1.1',
+      pingStats: pingStats,
+      pingReportTruncated: true,
+      reportPingLimit: 10000,
+    );
+
+    expect(
+      report,
+      'MTR to 192.168.1.1\n'
+      'Hop Host Loss% Snt Last Avg Best Worst StDev\n'
+      '1. 192.168.1.1 0% 1 4.0 4.0 4.0 4.0 *\n'
+      '2. * 100% 1 * * * * *\n'
+      '\n'
+      'Ping to 192.168.1.1\n'
+      '64 bytes from 192.168.1.1: icmp_seq=1 time=2.0 ms\n'
+      'Request timeout for icmp_seq=2\n'
+      '--- 192.168.1.1 ping statistics ---\n'
+      '2 packets transmitted, 1 received, 50.0% packet loss\n'
+      'rtt min/avg/max/mdev = 2.0/2.0/2.0/0.0 ms\n'
+      'Output truncated: first 10000 ping results retained.',
+    );
+  });
+
   testWidgets(
     'route controls show four native destinations and Flutter squircle buttons',
     (tester) async {

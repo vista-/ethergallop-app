@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show ContinuousRectangleBorder;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'ethergallop_ble_client.dart';
+import 'route_probe_logic.dart';
 
 enum _Destination { gateway, cloudflare, google, custom }
 
@@ -23,10 +23,10 @@ class RouteProbePageState extends State<RouteProbePage> {
   static const _reportPingLimit = 10000;
 
   final _customHostController = TextEditingController();
-  final _pingStats = _RoundStats();
-  final Map<int, _RoundStats> _mtrStats = {};
-  final List<_PingResult> _pingHistory = [];
-  final List<_PingResult> _pingReportHistory = [];
+  final _pingStats = RouteProbeStats();
+  final Map<int, RouteProbeStats> _mtrStats = {};
+  final List<RoutePingResult> _pingHistory = [];
+  final List<RoutePingResult> _pingReportHistory = [];
   bool _pingReportTruncated = false;
 
   _Destination _destination = _Destination.gateway;
@@ -134,7 +134,7 @@ class RouteProbePageState extends State<RouteProbePage> {
     _pingStats.record(rtt);
     _pingHistory.insert(
       0,
-      _PingResult(
+      RoutePingResult(
         number: _pingStats.sent,
         time: DateTime.now(),
         status: success ? 'Reply' : _pingStatus(hop['status']),
@@ -168,7 +168,7 @@ class RouteProbePageState extends State<RouteProbePage> {
       final rtt = gotReply && hop['rttMs'] is num
           ? (hop['rttMs'] as num).toDouble()
           : null;
-      _mtrStats.putIfAbsent(ttl, _RoundStats.new).record(rtt);
+      _mtrStats.putIfAbsent(ttl, RouteProbeStats.new).record(rtt);
       final responder = hop['responder'];
       if (responder is String && responder.isNotEmpty) {
         _mtrStats[ttl]!.responder = responder;
@@ -203,57 +203,15 @@ class RouteProbePageState extends State<RouteProbePage> {
   }
 
   /// Builds the route-probe portion of the CLI report, without its title.
-  String buildCliReport() {
-    final sections = <String>[];
-    if (_mtrStats.isNotEmpty) {
-      final lines = <String>['MTR to ${_mtrHost ?? 'unknown'}'];
-      lines.add('Hop Host Loss% Snt Last Avg Best Worst StDev');
-      for (final entry
-          in _mtrStats.entries.toList()
-            ..sort((a, b) => a.key.compareTo(b.key))) {
-        final stats = entry.value;
-        lines.add(
-          '${entry.key}. ${stats.responder.isEmpty ? '*' : stats.responder} '
-          '${stats.lossPercent.toStringAsFixed(0)}% ${stats.sent} '
-          '${_formatMs(stats.last)} ${_formatMs(stats.average)} '
-          '${_formatMs(stats.minimum)} ${_formatMs(stats.maximum)} '
-          '${_formatMs(stats.standardDeviation)}',
-        );
-      }
-      sections.add(lines.join('\n'));
-    }
-    if (_pingReportHistory.isNotEmpty) {
-      final lines = <String>['Ping to ${_pingHost ?? 'unknown'}'];
-      for (final result in _pingReportHistory) {
-        final host = result.responder.isEmpty
-            ? (_pingHost ?? 'unknown')
-            : result.responder;
-        lines.add(
-          result.rttMs == null
-              ? 'Request timeout for icmp_seq=${result.number}'
-              : '64 bytes from $host: icmp_seq=${result.number} '
-                    'time=${_formatMs(result.rttMs)} ms',
-        );
-      }
-      lines.add('--- ${_pingHost ?? 'unknown'} ping statistics ---');
-      lines.add(
-        '${_pingStats.sent} packets transmitted, ${_pingStats.received} received, '
-        '${_pingStats.lossPercent.toStringAsFixed(1)}% packet loss',
-      );
-      lines.add(
-        'rtt min/avg/max/mdev = ${_formatMs(_pingStats.minimum)}/'
-        '${_formatMs(_pingStats.average)}/${_formatMs(_pingStats.maximum)}/'
-        '${_formatMs(_pingStats.meanDeviation)} ms',
-      );
-      if (_pingReportTruncated) {
-        lines.add(
-          'Output truncated: first $_reportPingLimit ping results retained.',
-        );
-      }
-      sections.add(lines.join('\n'));
-    }
-    return sections.join('\n\n');
-  }
+  String buildCliReport() => buildRouteProbeCliReport(
+    mtrStats: _mtrStats,
+    mtrHost: _mtrHost,
+    pingHistory: _pingReportHistory,
+    pingHost: _pingHost,
+    pingStats: _pingStats,
+    pingReportTruncated: _pingReportTruncated,
+    reportPingLimit: _reportPingLimit,
+  );
 
   Future<void> _sendPing() async {
     if (!_pingRunning || _pingRequestPending || _pingHost == null) return;
@@ -452,7 +410,7 @@ class RouteProbePageState extends State<RouteProbePage> {
     );
   }
 
-  Widget _pingRow(_PingResult result) {
+  Widget _pingRow(RoutePingResult result) {
     final resultText = result.rttMs == null
         ? result.status
         : '${_formatMs(result.rttMs)} ms';
@@ -678,66 +636,6 @@ class _HintText extends StatelessWidget {
           : CupertinoColors.secondaryLabel.resolveFrom(context),
     ),
   );
-}
-
-class _PingResult {
-  const _PingResult({
-    required this.number,
-    required this.time,
-    required this.status,
-    required this.responder,
-    required this.rttMs,
-  });
-
-  final int number;
-  final DateTime time;
-  final String status;
-  final String responder;
-  final double? rttMs;
-}
-
-class _RoundStats {
-  int sent = 0;
-  int received = 0;
-  double? last;
-  double? minimum;
-  double? maximum;
-  double _mean = 0;
-  double _sumSquaredDifferences = 0;
-  String responder = '';
-
-  double get lossPercent => sent == 0 ? 0 : (sent - received) * 100 / sent;
-
-  double? get average => received == 0 ? null : _mean;
-
-  double? get standardDeviation =>
-      received < 2 ? null : math.sqrt(_sumSquaredDifferences / (received - 1));
-
-  double? get meanDeviation =>
-      received == 0 ? null : math.sqrt(_sumSquaredDifferences / received);
-
-  void clear() {
-    sent = 0;
-    received = 0;
-    last = null;
-    minimum = null;
-    maximum = null;
-    _mean = 0;
-    _sumSquaredDifferences = 0;
-    responder = '';
-  }
-
-  void record(double? rttMs) {
-    sent++;
-    last = rttMs;
-    if (rttMs == null) return;
-    received++;
-    minimum = minimum == null ? rttMs : math.min(minimum!, rttMs);
-    maximum = maximum == null ? rttMs : math.max(maximum!, rttMs);
-    final delta = rttMs - _mean;
-    _mean += delta / received;
-    _sumSquaredDifferences += delta * (rttMs - _mean);
-  }
 }
 
 String _formatMs(double? value) =>

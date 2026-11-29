@@ -128,7 +128,7 @@ Do not edit the three pre-existing handover changes.
 | ID | Work | Acceptance | Status |
 | --- | --- | --- | --- |
 | R0 | Record review, baseline, boundaries, and open decisions. | Plan names risks and checks. | Complete |
-| R1 | Extract route statistics and CLI report formatting from the widget. | Output stays byte-for-byte compatible. Focused tests pass. | Ready |
+| R1 | Extract route statistics and CLI report formatting from the widget. | Output stays byte-for-byte compatible. Focused tests pass. | Complete |
 | R2 | Move ping and MTR sequencing into a route controller. | Page holds only input and layout state. Stop and reconnect tests pass. | Ready after R1 |
 | R3 | Move capture filter, paused list, and lifecycle rules into a capture controller. | Capture tests cover background, filter errors, and live resume. | Ready after R2 |
 | R4 | Separate BLE report transfer and capture session state from connection orchestration. | Generation and retry tests pass. No GATT behavior changes. | Ready after R3 |
@@ -163,3 +163,4 @@ Record the answers here before platform view work starts.
 
 - 2026-11-29: Recorded the source map and change risks after the baseline review.
 - 2026-11-29: Added capture, report, and export API comments. Reviewed the comments against current behavior.
+- 2026-11-29: Extracted route statistics and CLI formatting. An exact-output test and all 116 tests pass.
