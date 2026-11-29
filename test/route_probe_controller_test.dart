@@ -140,4 +140,81 @@ void main() {
     expect(controller.pingStats.sent, 0);
     expect(client.pingCalls, 1);
   });
+
+  test('ping ignores stale revisions and reports for another target', () async {
+    final client = _Client()
+      ..reportValue = EtherGallopReport(revision: 10, data: const {});
+    final controller = RouteProbeController(client);
+    addTearDown(controller.dispose);
+
+    final start = controller.startPing('192.0.2.1');
+    client.pingResult.complete(true);
+    await start;
+
+    client.publish(9, {
+      'mode': 'ping',
+      'target': '192.0.2.1',
+      'active': false,
+      'hops': [
+        {'status': 'echoReply', 'responder': '192.0.2.1', 'rttMs': 3.5},
+      ],
+    });
+    client.publish(11, {
+      'mode': 'ping',
+      'target': '192.0.2.2',
+      'active': false,
+      'hops': [
+        {'status': 'echoReply', 'responder': '192.0.2.2', 'rttMs': 4.5},
+      ],
+    });
+    expect(controller.pingStats.sent, 0);
+
+    client.publish(12, {
+      'mode': 'ping',
+      'target': '192.0.2.1',
+      'active': false,
+      'hops': [
+        {'status': 'echoReply', 'responder': '192.0.2.1', 'rttMs': 5.5},
+      ],
+    });
+    expect(controller.pingStats.sent, 1);
+    expect(controller.pingStats.last, 5.5);
+  });
+
+  test('MTR counts a repeated round only once', () async {
+    final client = _Client();
+    final controller = RouteProbeController(client);
+    addTearDown(controller.dispose);
+
+    await controller.startMtr('192.0.2.1');
+    client.publish(1, {
+      'mode': 'mtr',
+      'target': '192.0.2.1',
+      'round': 1,
+      'hops': [
+        {
+          'ttl': 1,
+          'status': 'echoReply',
+          'responder': '192.0.2.1',
+          'rttMs': 3.5,
+        },
+      ],
+    });
+    client.publish(2, {
+      'mode': 'mtr',
+      'target': '192.0.2.1',
+      'round': 1,
+      'hops': [
+        {
+          'ttl': 1,
+          'status': 'echoReply',
+          'responder': '192.0.2.1',
+          'rttMs': 8.5,
+        },
+      ],
+    });
+
+    expect(controller.mtrStats[1]!.sent, 1);
+    expect(controller.mtrStats[1]!.last, 3.5);
+  });
 }
