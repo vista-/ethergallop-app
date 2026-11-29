@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/widgets.dart';
 
 import 'ethergallop_ble_client.dart';
 import 'connectivity_progress_controller.dart';
@@ -136,7 +136,7 @@ class _ErrorBanner extends StatelessWidget {
       child: Text(
         message,
         style: dashboardBodyTextStyle(context)
-            .copyWith(color: CupertinoColors.systemRed.resolveFrom(context)),
+            .copyWith(color: dashboardErrorColor(context)),
       ),
     );
   }

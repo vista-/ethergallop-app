@@ -23,13 +23,13 @@ class ConnectionPanel extends StatelessWidget {
     final connecting = client.status == DeviceStatus.connecting;
     final reconnecting = client.status == DeviceStatus.reconnecting;
     final color = connected
-        ? CupertinoColors.systemGreen.resolveFrom(context)
+        ? dashboardSuccessColor(context)
         : reconnecting
-        ? CupertinoColors.systemYellow.resolveFrom(context)
+        ? dashboardWarningColor(context)
         : client.status == DeviceStatus.disconnected &&
               client.deviceName != null
-        ? CupertinoColors.systemRed.resolveFrom(context)
-        : CupertinoColors.secondaryLabel.resolveFrom(context);
+        ? dashboardErrorColor(context)
+        : dashboardMutedColor(context);
     final statusText = connected
         ? 'Connected to ${client.deviceName ?? 'EtherGallop'}'
         : scanning
@@ -74,18 +74,16 @@ class ConnectionPanel extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Keep the tester nearby and powered on.',
-              style: dashboardBodyTextStyle(context).copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: dashboardBodyTextStyle(context)
+                  .copyWith(color: dashboardMutedColor(context)),
             ),
           ],
           if (reconnecting) ...[
             const SizedBox(height: 8),
             Text(
               'Will retry automatically.',
-              style: dashboardBodyTextStyle(context).copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: dashboardBodyTextStyle(context)
+                  .copyWith(color: dashboardMutedColor(context)),
             ),
           ],
           if (client.devices.isNotEmpty) ...[
@@ -111,11 +109,8 @@ class ConnectionPanel extends StatelessWidget {
                     ),
                     Text(
                       '${device.rssi} dBm',
-                      style: dashboardBodyTextStyle(context).copyWith(
-                        color: CupertinoColors.secondaryLabel.resolveFrom(
-                          context,
-                        ),
-                      ),
+                      style: dashboardBodyTextStyle(context)
+                          .copyWith(color: dashboardMutedColor(context)),
                     ),
                     const SizedBox(width: 8),
                     Icon(
@@ -205,8 +200,8 @@ class EthernetPanel extends StatelessWidget {
             valueColor: report == null
                 ? null
                 : linkUp
-                ? CupertinoColors.systemGreen.resolveFrom(context)
-                : CupertinoColors.systemRed.resolveFrom(context),
+                ? dashboardSuccessColor(context)
+                : dashboardErrorColor(context),
           ),
           if (connectivityReportPending || client.connectivityActionBusy)
             Padding(
@@ -220,11 +215,8 @@ class EthernetPanel extends StatelessWidget {
                       'Updating connectivity',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: dashboardBodyTextStyle(context).copyWith(
-                        color: CupertinoColors.secondaryLabel.resolveFrom(
-                          context,
-                        ),
-                      ),
+                      style: dashboardBodyTextStyle(context)
+                          .copyWith(color: dashboardMutedColor(context)),
                     ),
                   ),
                 ],
@@ -260,7 +252,7 @@ class EthernetPanel extends StatelessWidget {
                 child: Text(
                   'Flush Address',
                   style: dashboardBodyTextStyle(context)
-                      .copyWith(color: CupertinoColors.white),
+                      .copyWith(color: dashboardActionForegroundColor(context)),
                 ),
               ),
             ),
@@ -272,7 +264,7 @@ class EthernetPanel extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 11),
                 color: linkUp
                     ? const Color(0xFFB42318)
-                    : CupertinoColors.activeBlue.resolveFrom(context),
+                    : dashboardActionColor(context),
                 onPressed:
                     client.status == DeviceStatus.connected &&
                         !client.connectivityActionBusy
@@ -280,7 +272,9 @@ class EthernetPanel extends StatelessWidget {
                     : null,
                 child: Text(
                   linkUp ? 'Turn Link Off' : 'Turn Link On',
-                  style: const TextStyle(color: CupertinoColors.white),
+                  style: TextStyle(
+                    color: dashboardActionForegroundColor(context),
+                  ),
                 ),
               ),
             ),
@@ -299,8 +293,8 @@ class EthernetPanel extends StatelessWidget {
             valueColor: report == null
                 ? null
                 : linkUp
-                ? CupertinoColors.systemGreen.resolveFrom(context)
-                : CupertinoColors.systemRed.resolveFrom(context),
+                ? dashboardSuccessColor(context)
+                : dashboardErrorColor(context),
           ),
           DashboardDataRow(
             label: 'IPv4',

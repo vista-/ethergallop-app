@@ -184,12 +184,15 @@ class _RouteProbePageState extends State<RouteProbePage> {
                   selectedHost == null
                       ? 'Select an available destination above.'
                       : 'Continuous ping to $selectedHost',
-                  style: CupertinoTheme.of(context).textTheme.textStyle
-                      .copyWith(
-                        color: CupertinoColors.secondaryLabel.resolveFrom(
-                          context,
+                  style: _useMaterial
+                      ? Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        )
+                      : CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+                          color: CupertinoColors.secondaryLabel.resolveFrom(
+                            context,
+                          ),
                         ),
-                      ),
                 ),
                 const SizedBox(height: 12),
                 _RouteActionButton(
@@ -225,18 +228,67 @@ class _RouteProbePageState extends State<RouteProbePage> {
   Widget _destinationPicker() {
     final enabled = !_controller.pingRunning && !_controller.mtrRunning;
     if (_useMaterial) {
-      return SegmentedButton<_Destination>(
-        segments: const [
-          ButtonSegment(value: _Destination.gateway, label: Text('Gateway')),
-          ButtonSegment(value: _Destination.cloudflare, label: Text('1.1.1.1')),
-          ButtonSegment(value: _Destination.google, label: Text('google.com')),
-          ButtonSegment(value: _Destination.custom, label: Text('Custom')),
-        ],
-        selected: {_destination},
-        showSelectedIcon: false,
-        onSelectionChanged: enabled
-            ? (selected) => setState(() => _destination = selected.first)
-            : null,
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final largeText = MediaQuery.textScalerOf(context).scale(14) >= 17;
+          if (constraints.maxWidth < 540 || largeText) {
+            return DropdownButtonFormField<_Destination>(
+              value: _destination,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Destination',
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: _Destination.gateway,
+                  child: Text('Gateway'),
+                ),
+                DropdownMenuItem(
+                  value: _Destination.cloudflare,
+                  child: Text('1.1.1.1'),
+                ),
+                DropdownMenuItem(
+                  value: _Destination.google,
+                  child: Text('google.com'),
+                ),
+                DropdownMenuItem(
+                  value: _Destination.custom,
+                  child: Text('Custom'),
+                ),
+              ],
+              onChanged: enabled
+                  ? (selected) {
+                      if (selected != null) {
+                        setState(() => _destination = selected);
+                      }
+                    }
+                  : null,
+            );
+          }
+          return SegmentedButton<_Destination>(
+            segments: const [
+              ButtonSegment(
+                value: _Destination.gateway,
+                label: Text('Gateway'),
+              ),
+              ButtonSegment(
+                value: _Destination.cloudflare,
+                label: Text('1.1.1.1'),
+              ),
+              ButtonSegment(
+                value: _Destination.google,
+                label: Text('google.com'),
+              ),
+              ButtonSegment(value: _Destination.custom, label: Text('Custom')),
+            ],
+            selected: {_destination},
+            showSelectedIcon: false,
+            onSelectionChanged: enabled
+                ? (selected) => setState(() => _destination = selected.first)
+                : null,
+          );
+        },
       );
     }
     return CNSegmentedControl(
@@ -257,10 +309,12 @@ class _RouteProbePageState extends State<RouteProbePage> {
       'min/avg/max = '
       '${_formatMs(_controller.pingStats.minimum)}/${_formatMs(_controller.pingStats.average)}/${_formatMs(_controller.pingStats.maximum)} ms',
       key: const ValueKey('continuous-ping-summary'),
-      style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+      style: _resultTextStyle(
+        context,
         fontSize: 9,
-        fontFamily: "SF Mono",
-        color: CupertinoColors.secondaryLabel.resolveFrom(context),
+        color: _useMaterial
+            ? Theme.of(context).colorScheme.onSurfaceVariant
+            : CupertinoColors.secondaryLabel.resolveFrom(context),
       ),
     );
   }
@@ -278,17 +332,18 @@ class _RouteProbePageState extends State<RouteProbePage> {
         children: [
           Text(
             '[${result.time.toIso8601String().substring(11, 19)}] ',
-            style: CupertinoTheme.of(context).textTheme.textStyle
-                .copyWith(fontFamily: 'SF Mono', fontSize: 13),
+            style: _resultTextStyle(context, fontSize: 13),
           ),
           Expanded(
             child: Text(
               '$responder: $resultText',
               softWrap: true,
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-                fontFamily: 'SF Mono',
+              style: _resultTextStyle(
+                context,
                 fontSize: 13,
-                color: CupertinoColors.label.resolveFrom(context),
+                color: _useMaterial
+                    ? Theme.of(context).colorScheme.onSurface
+                    : CupertinoColors.label.resolveFrom(context),
               ),
             ),
           ),
@@ -298,8 +353,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
   }
 
   Widget _mtrTable() {
-    final style = CupertinoTheme.of(context).textTheme.textStyle
-        .copyWith(fontSize: 12, fontFamily: "SF Mono");
+    final style = _resultTextStyle(context, fontSize: 12);
     final headers = [
       '',
       'Host',
@@ -369,6 +423,23 @@ class _RouteProbePageState extends State<RouteProbePage> {
         ],
       ),
     );
+  }
+
+  TextStyle _resultTextStyle(
+    BuildContext context, {
+    required double fontSize,
+    Color? color,
+  }) {
+    if (_useMaterial) {
+      return (Theme.of(context).textTheme.bodySmall ?? const TextStyle())
+          .copyWith(
+            fontFamily: 'monospace',
+            fontSize: fontSize < 12 ? 12 : fontSize,
+            color: color ?? Theme.of(context).colorScheme.onSurface,
+          );
+    }
+    return CupertinoTheme.of(context).textTheme.textStyle
+        .copyWith(fontSize: fontSize, fontFamily: 'SF Mono', color: color);
   }
 
   Widget _tableCell(String value, TextStyle style, {bool alignLeft = false}) =>

@@ -184,7 +184,7 @@ class _MyAppState extends State<MyApp> {
               IconButton(
                 tooltip: 'Share report',
                 onPressed: () => _showMaterialShareOptions(appContext),
-                icon: const Icon(Icons.ios_share),
+                icon: const Icon(Icons.share),
               ),
             ],
           ),

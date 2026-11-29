@@ -9,6 +9,48 @@ bool dashboardUsesMaterial(BuildContext context) =>
     material.Theme.of(context).platform == TargetPlatform.android &&
     context.findAncestorWidgetOfExactType<CupertinoApp>() == null;
 
+/// Returns the muted text color for the current platform.
+Color dashboardMutedColor(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.onSurfaceVariant
+    : CupertinoColors.secondaryLabel.resolveFrom(context);
+
+/// Returns the success color for the current platform.
+Color dashboardSuccessColor(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.primary
+    : CupertinoColors.systemGreen.resolveFrom(context);
+
+/// Returns the warning color for the current platform.
+Color dashboardWarningColor(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.tertiary
+    : CupertinoColors.systemYellow.resolveFrom(context);
+
+/// Returns the error color for the current platform.
+Color dashboardErrorColor(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.error
+    : CupertinoColors.systemRed.resolveFrom(context);
+
+/// Returns the action color for the current platform.
+Color dashboardActionColor(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.primary
+    : CupertinoColors.activeBlue.resolveFrom(context);
+
+/// Returns the foreground color for a colored action.
+Color dashboardActionForegroundColor(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.onPrimary
+    : CupertinoColors.white;
+
+/// Returns the neutral fill color for the current platform.
+Color dashboardNeutralFillColor(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.surfaceContainerHighest
+    : CupertinoColors.tertiarySystemFill.resolveFrom(context);
+
 /// Returns the dashboard body style for the current platform.
 TextStyle dashboardBodyTextStyle(BuildContext context) =>
     dashboardUsesMaterial(context)
@@ -73,7 +115,9 @@ class DashboardActionButton extends StatelessWidget {
             : material.WidgetStatePropertyAll(color),
         foregroundColor: color == null
             ? null
-            : const material.WidgetStatePropertyAll(CupertinoColors.white),
+            : material.WidgetStatePropertyAll(
+                dashboardActionForegroundColor(context),
+              ),
       );
       return filled
           ? material.FilledButton(
@@ -190,9 +234,7 @@ class DashboardPanel extends StatelessWidget {
                                   ? CupertinoIcons.chevron_up
                                   : CupertinoIcons.chevron_down,
                               size: 16,
-                              color: CupertinoColors.secondaryLabel.resolveFrom(
-                                context,
-                              ),
+                              color: dashboardMutedColor(context),
                             ),
                           ],
                         ),
@@ -276,7 +318,7 @@ class _DashboardSectionIcon extends StatelessWidget {
       return CNIcon(
         symbol: CNSymbol(symbol),
         size: 18,
-        color: CupertinoColors.secondaryLabel.resolveFrom(context),
+        color: dashboardMutedColor(context),
       );
     }
     final icon = switch (symbol) {
@@ -324,9 +366,7 @@ class DashboardDataRow extends StatelessWidget {
             flex: 4,
             child: Text(
               label,
-              style: style.copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: style.copyWith(color: dashboardMutedColor(context)),
             ),
           ),
           const SizedBox(width: 12),
@@ -375,9 +415,8 @@ class DashboardEmptyDetail extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Text(
         text,
-        style: dashboardBodyTextStyle(
-          context,
-        ).copyWith(color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+        style: dashboardBodyTextStyle(context)
+            .copyWith(color: dashboardMutedColor(context)),
       ),
     );
   }

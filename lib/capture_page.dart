@@ -9,6 +9,25 @@ import 'capture_display_controller.dart';
 import 'capture_session_controller.dart';
 import 'ethergallop_ble_client.dart';
 
+bool _captureUsesMaterial(BuildContext context) =>
+    material.Theme.of(context).platform == TargetPlatform.android &&
+    context.findAncestorWidgetOfExactType<CupertinoApp>() == null;
+
+Color _capturePrimary(BuildContext context) => _captureUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.onSurface
+    : CupertinoColors.label.resolveFrom(context);
+
+Color _captureSecondary(BuildContext context) => _captureUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.onSurfaceVariant
+    : CupertinoColors.secondaryLabel.resolveFrom(context);
+
+Color _captureError(BuildContext context) => _captureUsesMaterial(context)
+    ? material.Theme.of(context).colorScheme.error
+    : CupertinoColors.systemRed.resolveFrom(context);
+
+String _captureMono(BuildContext context) =>
+    _captureUsesMaterial(context) ? 'monospace' : 'SF Mono';
+
 /// Shows captured packets and display controls for one tester.
 class CapturePage extends StatefulWidget {
   /// Creates a page with an app-owned session controller when available.
@@ -34,9 +53,7 @@ class _CapturePageState extends State<CapturePage> {
   late final bool _ownsSession;
   bool _scrollRebuildScheduled = false;
 
-  bool get _useMaterial =>
-      material.Theme.of(context).platform == TargetPlatform.android &&
-      context.findAncestorWidgetOfExactType<CupertinoApp>() == null;
+  bool get _useMaterial => _captureUsesMaterial(context);
 
   Widget _platformScrollbar(Widget child) => _useMaterial
       ? material.Scrollbar(controller: _scrollController, child: child)
@@ -269,8 +286,8 @@ class _CapturePageState extends State<CapturePage> {
                                   padding: const EdgeInsets.only(top: 3),
                                   child: Text(
                                     _display.filterError!,
-                                    style: const TextStyle(
-                                      color: CupertinoColors.systemRed,
+                                    style: TextStyle(
+                                      color: _captureError(context),
                                       fontSize: 12,
                                     ),
                                   ),
@@ -279,10 +296,9 @@ class _CapturePageState extends State<CapturePage> {
                               Text(
                                 '${records.length + widget.client.captureEvicted} received · ${displayed.length} shown',
                                 style: TextStyle(
-                                  fontFamily: 'SF Mono',
+                                  fontFamily: _captureMono(context),
                                   fontSize: 12,
-                                  color: CupertinoColors.secondaryLabel
-                                      .resolveFrom(context),
+                                  color: _captureSecondary(context),
                                 ),
                               ),
                               const SizedBox(height: 6),
@@ -329,8 +345,7 @@ class _CapturePageState extends State<CapturePage> {
                                 Text(
                                   'Capture is unavailable on this tester.',
                                   style: TextStyle(
-                                    color: CupertinoColors.secondaryLabel
-                                        .resolveFrom(context),
+                                    color: _captureSecondary(context),
                                     fontSize: 12,
                                   ),
                                 ),
@@ -339,8 +354,8 @@ class _CapturePageState extends State<CapturePage> {
                                 const SizedBox(height: 4),
                                 Text(
                                   widget.client.captureError!,
-                                  style: const TextStyle(
-                                    color: CupertinoColors.systemRed,
+                                  style: TextStyle(
+                                    color: _captureError(context),
                                     fontSize: 12,
                                   ),
                                 ),
@@ -361,11 +376,7 @@ class _CapturePageState extends State<CapturePage> {
                             records.isEmpty
                                 ? 'No packets received'
                                 : 'No packets match this filter',
-                            style: TextStyle(
-                              color: CupertinoColors.secondaryLabel.resolveFrom(
-                                context,
-                              ),
-                            ),
+                            style: TextStyle(color: _captureSecondary(context)),
                           ),
                         ),
                       ),
@@ -547,9 +558,12 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color =
-        (active ? CupertinoColors.systemGreen : CupertinoColors.systemGrey)
-            .resolveFrom(context);
+    final color = _captureUsesMaterial(context)
+        ? active
+              ? material.Theme.of(context).colorScheme.primary
+              : material.Theme.of(context).colorScheme.onSurfaceVariant
+        : (active ? CupertinoColors.systemGreen : CupertinoColors.systemGrey)
+              .resolveFrom(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
@@ -564,9 +578,7 @@ class _StatusPill extends StatelessWidget {
               ? 'STOPPED'
               : 'DISCONNECTED',
           style: TextStyle(
-            color: active
-                ? CupertinoColors.systemGreen.resolveFrom(context)
-                : CupertinoColors.secondaryLabel.resolveFrom(context),
+            color: active ? color : _captureSecondary(context),
             fontSize: 11,
             fontWeight: FontWeight.w600,
           ),
@@ -619,10 +631,10 @@ class _CaptureRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontFamily: 'SF Mono',
+                        fontFamily: _captureMono(context),
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: CupertinoColors.label.resolveFrom(context),
+                        color: _capturePrimary(context),
                       ),
                     ),
                     Text(
@@ -630,11 +642,9 @@ class _CaptureRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontFamily: 'SF Mono',
+                        fontFamily: _captureMono(context),
                         fontSize: 12,
-                        color: CupertinoColors.secondaryLabel.resolveFrom(
-                          context,
-                        ),
+                        color: _captureSecondary(context),
                       ),
                     ),
                   ],
@@ -655,9 +665,7 @@ class _CaptureRow extends StatelessWidget {
                       for (final vlanId in packet.vlanIds)
                         _TagPill(
                           label: 'VLAN $vlanId',
-                          color: CupertinoColors.secondaryLabel.resolveFrom(
-                            context,
-                          ),
+                          color: _captureSecondary(context),
                         ),
                       if (record.truncated)
                         _TagPill(
@@ -690,9 +698,11 @@ class _CaptureRow extends StatelessWidget {
               ),
               const SizedBox(width: 5),
               Icon(
-                CupertinoIcons.arrow_right,
+                _captureUsesMaterial(context)
+                    ? material.Icons.arrow_forward
+                    : CupertinoIcons.arrow_right,
                 size: 14,
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+                color: _captureSecondary(context),
               ),
               const SizedBox(width: 5),
               Expanded(
@@ -709,8 +719,7 @@ class _CaptureRow extends StatelessWidget {
         ],
       ),
     );
-    return material.Theme.of(context).platform == TargetPlatform.android &&
-            context.findAncestorWidgetOfExactType<CupertinoApp>() == null
+    return _captureUsesMaterial(context)
         ? material.Material(
             color: material.Colors.transparent,
             child: material.InkWell(onTap: onTap, child: content),
@@ -738,7 +747,7 @@ class _CaptureRow extends StatelessWidget {
         label,
         textAlign: rightAligned ? TextAlign.right : TextAlign.left,
         style: TextStyle(
-          color: CupertinoColors.secondaryLabel.resolveFrom(context),
+          color: _captureSecondary(context),
           fontSize: 11,
           fontWeight: FontWeight.w600,
         ),
@@ -749,9 +758,9 @@ class _CaptureRow extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontFamily: 'SF Mono',
+          fontFamily: _captureMono(context),
           fontSize: 12,
-          color: CupertinoColors.label.resolveFrom(context),
+          color: _capturePrimary(context),
         ),
       ),
       Text(
@@ -760,9 +769,9 @@ class _CaptureRow extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontFamily: 'SF Mono',
+          fontFamily: _captureMono(context),
           fontSize: 12,
-          color: CupertinoColors.label.resolveFrom(context),
+          color: _capturePrimary(context),
         ),
       ),
     ],
@@ -1101,7 +1110,9 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
     padding: EdgeInsets.only(top: 3, bottom: 3, left: indent ? 14 : 0),
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: CupertinoColors.systemBackground.resolveFrom(context),
+        color: _captureUsesMaterial(context)
+            ? material.Theme.of(context).colorScheme.surface
+            : CupertinoColors.systemBackground.resolveFrom(context),
         borderRadius: BorderRadius.circular(7),
       ),
       child: Padding(
@@ -1114,7 +1125,7 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
               child: Text(
                 key,
                 style: TextStyle(
-                  color: CupertinoColors.label.resolveFrom(context),
+                  color: _capturePrimary(context),
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1124,9 +1135,9 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
               child: Text(
                 value,
                 style: TextStyle(
-                  color: CupertinoColors.label.resolveFrom(context),
+                  color: _capturePrimary(context),
                   fontSize: 12,
-                  fontFamily: mono ? 'SF Mono' : null,
+                  fontFamily: mono ? _captureMono(context) : null,
                 ),
               ),
             ),
@@ -1275,7 +1286,9 @@ class _BytesView extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: CupertinoColors.systemBackground.resolveFrom(context),
+          color: _captureUsesMaterial(context)
+              ? material.Theme.of(context).colorScheme.surface
+              : CupertinoColors.systemBackground.resolveFrom(context),
           borderRadius: BorderRadius.circular(7),
         ),
         child: Column(
@@ -1296,9 +1309,9 @@ class _BytesView extends StatelessWidget {
               '${offset.toRadixString(16).padLeft(4, '0')}  $content',
               softWrap: true,
               style: TextStyle(
-                fontFamily: 'SF Mono',
+                fontFamily: _captureMono(context),
                 fontSize: 12,
-                color: CupertinoColors.label.resolveFrom(context),
+                color: _capturePrimary(context),
               ),
             );
           }),

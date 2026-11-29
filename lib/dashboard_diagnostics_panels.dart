@@ -216,10 +216,10 @@ class _PingRow extends StatelessWidget {
     final received = _packetCount(ping['received']);
     final sent = _packetCount(ping['sent']);
     final color = received == 0
-        ? CupertinoColors.systemRed.resolveFrom(context)
+        ? dashboardErrorColor(context)
         : received == sent && sent > 0
-        ? CupertinoColors.systemGreen.resolveFrom(context)
-        : CupertinoColors.systemYellow.resolveFrom(context);
+        ? dashboardSuccessColor(context)
+        : dashboardWarningColor(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
@@ -282,9 +282,8 @@ class _TcpRow extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: dashboardBodyTextStyle(context).copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: dashboardBodyTextStyle(context)
+                  .copyWith(color: dashboardMutedColor(context)),
             ),
           ),
           const SizedBox(width: 12),
@@ -299,8 +298,8 @@ class _TcpRow extends StatelessWidget {
               style: dashboardBodyTextStyle(context).copyWith(
                 color: ran
                     ? (ok
-                          ? CupertinoColors.systemGreen.resolveFrom(context)
-                          : CupertinoColors.systemRed.resolveFrom(context))
+                          ? dashboardSuccessColor(context)
+                          : dashboardErrorColor(context))
                     : null,
               ),
             ),
@@ -331,9 +330,7 @@ class _TcpSummary extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: style.copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: style.copyWith(color: dashboardMutedColor(context)),
             ),
           ),
           const SizedBox(width: 12),
@@ -348,8 +345,8 @@ class _TcpSummary extends StatelessWidget {
             style: style.copyWith(
               color: ran
                   ? (ok
-                        ? CupertinoColors.systemGreen.resolveFrom(context)
-                        : CupertinoColors.systemRed.resolveFrom(context))
+                        ? dashboardSuccessColor(context)
+                        : dashboardErrorColor(context))
                   : null,
             ),
           ),
@@ -439,9 +436,7 @@ class _StunPacketsRow extends StatelessWidget {
             flex: 4,
             child: Text(
               'Packets',
-              style: style.copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: style.copyWith(color: dashboardMutedColor(context)),
             ),
           ),
           const SizedBox(width: 12),
@@ -494,17 +489,15 @@ class _PacketDistributionBar extends StatelessWidget {
           children: [
             ColoredBox(
               color: sent == 0
-                  ? CupertinoColors.tertiarySystemFill.resolveFrom(context)
-                  : CupertinoColors.systemRed.resolveFrom(context),
+                  ? dashboardNeutralFillColor(context)
+                  : dashboardErrorColor(context),
             ),
             Align(
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: ratio,
                 heightFactor: 1,
-                child: ColoredBox(
-                  color: CupertinoColors.systemGreen.resolveFrom(context),
-                ),
+                child: ColoredBox(color: dashboardSuccessColor(context)),
               ),
             ),
           ],
@@ -531,12 +524,12 @@ class _PingSummaryRow extends StatelessWidget {
         ? 'Failed'
         : '$received/$sent';
     final color = ran && received == 0
-        ? CupertinoColors.systemRed.resolveFrom(context)
+        ? dashboardErrorColor(context)
         : ran && received > 0 && received == sent
-        ? CupertinoColors.systemGreen.resolveFrom(context)
+        ? dashboardSuccessColor(context)
         : ran && received > 0
-        ? CupertinoColors.systemYellow.resolveFrom(context)
-        : CupertinoColors.secondaryLabel.resolveFrom(context);
+        ? dashboardWarningColor(context)
+        : dashboardMutedColor(context);
     final latency = ran && received > 0 ? _milliseconds(ping['rttAvgMs']) : '—';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -545,9 +538,8 @@ class _PingSummaryRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: dashboardBodyTextStyle(context).copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: dashboardBodyTextStyle(context)
+                  .copyWith(color: dashboardMutedColor(context)),
             ),
           ),
           SizedBox(
@@ -566,7 +558,7 @@ class _PingSummaryRow extends StatelessWidget {
               textAlign: TextAlign.right,
               style: dashboardBodyTextStyle(context).copyWith(
                 color: ran && received > 0
-                    ? CupertinoColors.systemGreen.resolveFrom(context)
+                    ? dashboardSuccessColor(context)
                     : null,
               ),
             ),
@@ -594,9 +586,8 @@ class _StunSummary extends StatelessWidget {
           Expanded(
             child: Text(
               'Loss',
-              style: dashboardBodyTextStyle(context).copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: dashboardBodyTextStyle(context)
+                  .copyWith(color: dashboardMutedColor(context)),
             ),
           ),
           if (ran)
@@ -633,9 +624,8 @@ class _StunSummary extends StatelessWidget {
           else
             Text(
               'Not run',
-              style: dashboardBodyTextStyle(context).copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: dashboardBodyTextStyle(context)
+                  .copyWith(color: dashboardMutedColor(context)),
             ),
         ],
       ),
@@ -710,10 +700,10 @@ String _milliseconds(dynamic value) =>
 String _percent(dynamic value) => value is num ? value.toStringAsFixed(1) : '—';
 
 Color _lossColor(BuildContext context, dynamic value) {
-  if (value is! num) return CupertinoColors.secondaryLabel.resolveFrom(context);
-  if (value >= 100) return CupertinoColors.systemRed.resolveFrom(context);
-  if (value >= 3) return CupertinoColors.systemYellow.resolveFrom(context);
-  return CupertinoColors.systemGreen.resolveFrom(context);
+  if (value is! num) return dashboardMutedColor(context);
+  if (value >= 100) return dashboardErrorColor(context);
+  if (value >= 3) return dashboardWarningColor(context);
+  return dashboardSuccessColor(context);
 }
 
 String _rttRange(dynamic min, dynamic max) => min is num && max is num
