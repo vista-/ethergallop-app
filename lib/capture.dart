@@ -36,15 +36,32 @@ class CaptureStatus {
     required this.queueCapacity,
   });
 
+  /// True while the tester captures packets.
   final bool active;
-  final int sessionId,
-      observed,
-      queued,
-      overflowDropped,
-      transmitted,
-      transportDiscarded,
-      queueDepth,
-      queueCapacity;
+
+  /// Identifier of the current capture session.
+  final int sessionId;
+
+  /// Number of packets observed by the tester.
+  final int observed;
+
+  /// Number of packets added to the tester's capture queue.
+  final int queued;
+
+  /// Number of packets lost when the tester queue was full.
+  final int overflowDropped;
+
+  /// Number of packets sent from the tester's capture queue.
+  final int transmitted;
+
+  /// Number of packets discarded by the transport.
+  final int transportDiscarded;
+
+  /// Current number of packets in the tester queue.
+  final int queueDepth;
+
+  /// Maximum number of packets that the tester queue can hold.
+  final int queueCapacity;
 
   /// Parses one version 1 capture status payload.
   ///
@@ -84,9 +101,26 @@ class CaptureRecord {
     required Uint8List bytes,
   }) : truncated = truncated || bytes.length < originalLength,
        bytes = Uint8List.fromList(bytes);
-  final int sequence, timestampUs, originalLength, direction;
+
+  /// Record sequence number supplied by the tester.
+  final int sequence;
+
+  /// Device timestamp in microseconds.
+  final int timestampUs;
+
+  /// Packet length before capture truncation.
+  final int originalLength;
+
+  /// Packet direction code supplied by the tester.
+  final int direction;
+
+  /// True when the tester marks truncation or [bytes] is shorter than [originalLength].
   final bool truncated;
+
+  /// Captured packet bytes.
   final Uint8List bytes;
+
+  /// Number of bytes in [bytes].
   int get capturedLength => bytes.length;
 }
 
@@ -105,12 +139,27 @@ class _Assembly {
 class CaptureReassembler {
   /// Creates a reassembler with a five-second assembly timeout by default.
   CaptureReassembler({this.timeout = const Duration(seconds: 5)});
+
+  /// Maximum time to hold an incomplete fragment assembly.
   final Duration timeout;
   final Map<String, _Assembly> _assemblies = {};
   final Set<String> _completed = {};
   final List<String> _recentCompleted = [];
   int? _sessionId, _lastBatch, _lastRecord;
-  int discardedBatches = 0, malformedBatches = 0, batchGaps = 0, recordGaps = 0;
+
+  /// Number of incomplete batches discarded during reassembly.
+  int discardedBatches = 0;
+
+  /// Number of batches with invalid fragment data.
+  int malformedBatches = 0;
+
+  /// Number of missing batch sequence numbers.
+  int batchGaps = 0;
+
+  /// Number of missing record sequence numbers.
+  int recordGaps = 0;
+
+  /// Number of incomplete batches still held in memory.
   int get assemblyCount => _assemblies.length;
 
   /// Clears assemblies, sequence history, and counters for a new capture session.
@@ -292,13 +341,53 @@ class CaptureDecodedPacket {
     this.networkLayer = 'Ethernet',
     this.vlanIds = const [],
   });
-  final String protocol, source, destination, summary;
+
+  /// Protocol label shown in the capture row.
+  final String protocol;
+
+  /// Source label shown in the capture row.
+  final String source;
+
+  /// Destination label shown in the capture row.
+  final String destination;
+
+  /// Short packet description shown in the capture row.
+  final String summary;
+
+  /// Decoded fields keyed by their display names.
   final Map<String, String> details;
-  final int? sourcePort, destinationPort, ipVersion, icmpType;
-  final String? sourceAddress, destinationAddress;
-  final String? sourceMac, destinationMac;
+
+  /// Transport source port, when one is available.
+  final int? sourcePort;
+
+  /// Transport destination port, when one is available.
+  final int? destinationPort;
+
+  /// IP version, when the packet has an IP header.
+  final int? ipVersion;
+
+  /// ICMP type, when the packet has an ICMP header.
+  final int? icmpType;
+
+  /// Source IP address without the display label.
+  final String? sourceAddress;
+
+  /// Destination IP address without the display label.
+  final String? destinationAddress;
+
+  /// Source Ethernet address, when one is available.
+  final String? sourceMac;
+
+  /// Destination Ethernet address, when one is available.
+  final String? destinationMac;
+
+  /// IP protocol number, when the packet has an IP header.
   final int? ipProtocol;
+
+  /// Name of the decoded network layer.
   final String networkLayer;
+
+  /// VLAN identifiers found in the Ethernet frame.
   final List<int> vlanIds;
 }
 
@@ -579,6 +668,7 @@ CaptureDecodedPacket _decodeV4(
   final end = (p + total).clamp(q, b.length).toInt();
   final frag = _be16(b, p + 6);
   if ((frag & 0x1fff) != 0) {
+    // Later fragments do not start with the transport header.
     return out('IPv4', s, d, 'IPv4 fragment', {
       'fragmentOffset': '${frag & 0x1fff}',
     });
@@ -646,6 +736,7 @@ CaptureDecodedPacket _decodeV6(
       d = formatIpv6Bytes(b, p + 24),
       end = (p + 40 + _be16(b, p + 4)).clamp(p + 40, b.length).toInt();
   var nh = b[p + 6], q = p + 40, depth = 0;
+  // Limit extension traversal so malformed input cannot require unbounded work.
   while (<int>{0, 43, 60, 51, 44, 135, 139, 140}.contains(nh) && depth++ < 8) {
     if (q + 2 > end) {
       ipProtocol = nh;

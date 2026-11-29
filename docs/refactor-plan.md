@@ -140,7 +140,7 @@ Do not edit the three pre-existing handover changes.
 | R5d | Split dashboard panels by feature. | Panel tests pass without visible changes. | Complete |
 | R5e | Move shared dashboard widgets into a common view file. | Feature panels use common views without cross-feature imports. | Complete |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Complete |
-| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Capture, report, and route comments done; more work remains |
+| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Complete after public API audit |
 | R8 | Prepare Android configuration and platform views after owner decisions. | Android BLE and share work on a device. | Decision pending |
 
 ## Verification for each chunk
@@ -207,3 +207,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Moved diagnostics and LLDP panels. All 137 tests pass.
 - 2026-11-29: Moved shared dashboard views and formatters into one common file. All 137 tests pass.
 - 2026-11-29: Documented client state values and capture counters at the public interface.
+- 2026-11-29: Audited the public Dart API. Documented capture and route fields and corrected a transfer contract.

@@ -13,7 +13,10 @@ class CapturePage extends StatefulWidget {
   /// Creates a page with an app-owned session controller when available.
   const CapturePage({super.key, required this.client, this.sessionController});
 
+  /// Client that supplies capture records and tester state.
   final EtherGallopClient client;
+
+  /// Session owner supplied by the app, if one is available.
   final CaptureSessionController? sessionController;
 
   @override

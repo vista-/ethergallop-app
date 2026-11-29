@@ -4,7 +4,7 @@ import 'ethergallop_report.dart';
 class ReportTransfer {
   /// Downloads one report snapshot while the caller's connection stays current.
   ///
-  /// Returns null when the connection changes or a fresh descriptor becomes JSON.
+  /// Returns null when the connection changes or no fresh descriptor is available.
   /// Throws transfer errors so the BLE client can keep its existing error messages.
   static Future<EtherGallopReport?> download(
     ReportTransferDescriptor descriptor, {

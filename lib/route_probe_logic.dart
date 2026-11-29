@@ -74,10 +74,19 @@ class RoutePingResult {
     required this.rttMs,
   });
 
+  /// Sequence number shown in the ping history.
   final int number;
+
+  /// Time when this result was recorded.
   final DateTime time;
+
+  /// Status code supplied by the route report.
   final String status;
+
+  /// Address of the responder, when one is available.
   final String responder;
+
+  /// Round-trip time in milliseconds, when the tester reports one.
   final double? rttMs;
 }
 

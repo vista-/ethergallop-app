@@ -23,6 +23,7 @@ class MyApp extends StatefulWidget {
   /// Creates the app with a supplied client or the Bluetooth client.
   const MyApp({super.key, this.client});
 
+  /// Optional client used for tests or a supplied tester connection.
   final EtherGallopClient? client;
 
   @override
