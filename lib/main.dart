@@ -10,6 +10,7 @@ import 'capture.dart';
 import 'route_probe_page.dart';
 import 'route_probe_controller.dart';
 import 'capture_page.dart';
+import 'capture_session_controller.dart';
 import 'share_report.dart';
 import 'share_export.dart';
 import 'ipv6_format.dart';
@@ -31,6 +32,7 @@ class _MyAppState extends State<MyApp> {
   static const _tabTransitionDuration = Duration(milliseconds: 260);
   late final EtherGallopClient _client;
   late final RouteProbeController _routeController;
+  late final CaptureSessionController _captureController;
   late final PageController _pageController;
   int _tabIndex = 0;
 
@@ -48,6 +50,7 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     _client = widget.client ?? EtherGallopBleClient();
     _routeController = RouteProbeController(_client);
+    _captureController = CaptureSessionController(_client);
     _pageController = PageController();
     unawaited(_client.initialize());
   }
@@ -56,6 +59,7 @@ class _MyAppState extends State<MyApp> {
   void dispose() {
     _pageController.dispose();
     _routeController.dispose();
+    _captureController.dispose();
     _client.dispose();
     super.dispose();
   }
@@ -97,7 +101,12 @@ class _MyAppState extends State<MyApp> {
                     _KeepAlivePage(
                       child: RouteProbePage(controller: _routeController),
                     ),
-                    _KeepAlivePage(child: CapturePage(client: _client)),
+                    _KeepAlivePage(
+                      child: CapturePage(
+                        client: _client,
+                        sessionController: _captureController,
+                      ),
+                    ),
                   ],
                 ),
               ),

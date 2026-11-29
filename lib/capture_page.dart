@@ -5,37 +5,43 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'capture.dart';
 import 'capture_display_controller.dart';
+import 'capture_session_controller.dart';
 import 'ethergallop_ble_client.dart';
 
 class CapturePage extends StatefulWidget {
-  const CapturePage({super.key, required this.client});
+  const CapturePage({super.key, required this.client, this.sessionController});
 
   final EtherGallopClient client;
+  final CaptureSessionController? sessionController;
 
   @override
   State<CapturePage> createState() => _CapturePageState();
 }
 
-class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
+class _CapturePageState extends State<CapturePage> {
   static final Expando<CaptureDecodedPacket> _decodedCache = Expando();
   final _filterController = TextEditingController();
   final _scrollController = ScrollController();
   final _display = CaptureDisplayController();
+  late final CaptureSessionController _session;
+  late final Listenable _animation;
+  late final bool _ownsSession;
   bool _scrollRebuildScheduled = false;
-  bool _operation = false;
-  bool _backgrounded = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    _ownsSession = widget.sessionController == null;
+    _session =
+        widget.sessionController ?? CaptureSessionController(widget.client);
+    _animation = Listenable.merge([widget.client, _session]);
     _scrollController.addListener(_onScroll);
-    unawaited(widget.client.refreshCaptureStatus());
+    unawaited(_session.refreshCaptureStatus());
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    if (_ownsSession) _session.dispose();
     _filterController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -72,48 +78,6 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     );
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final background =
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached;
-    if (background && !_backgrounded) {
-      _backgrounded = true;
-      if (!_operation && widget.client.captureStatus?.active == true) {
-        unawaited(_stopCapture());
-      }
-    } else if (state == AppLifecycleState.resumed) {
-      _backgrounded = false;
-    }
-  }
-
-  Future<void> _startCapture() async {
-    if (_operation || _backgrounded) return;
-    setState(() => _operation = true);
-    try {
-      try {
-        await widget.client.startCapture();
-      } finally {
-        if (_backgrounded) await widget.client.stopCapture();
-      }
-      await widget.client.refreshCaptureStatus();
-    } finally {
-      if (mounted) setState(() => _operation = false);
-    }
-  }
-
-  Future<void> _stopCapture() async {
-    if (_operation) return;
-    setState(() => _operation = true);
-    try {
-      await widget.client.stopCapture();
-      await widget.client.refreshCaptureStatus();
-    } finally {
-      if (mounted) setState(() => _operation = false);
-    }
-  }
-
   void _setFilter(String value) {
     _display.setFilter(value);
     setState(() {});
@@ -124,7 +88,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     top: true,
     bottom: false,
     child: AnimatedBuilder(
-      animation: widget.client,
+      animation: _animation,
       builder: (context, _) {
         final connected = widget.client.status == DeviceStatus.connected;
         final status = widget.client.captureStatus;
@@ -264,14 +228,14 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                                   vertical: 7,
                                 ),
                                 onPressed:
-                                    _operation ||
+                                    _session.busy ||
                                         widget.client.captureBusy ||
                                         !connected ||
                                         !widget.client.captureSupported
                                     ? null
                                     : active
-                                    ? () => unawaited(_stopCapture())
-                                    : () => unawaited(_startCapture()),
+                                    ? () => unawaited(_session.stopCapture())
+                                    : () => unawaited(_session.startCapture()),
                                 child: Text(
                                   active ? 'Stop capture' : 'Start capture',
                                 ),
