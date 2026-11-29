@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'ethergallop_ble_client.dart';
 import 'connectivity_progress_controller.dart';
 import 'dashboard_connectivity_panels.dart';
+import 'dashboard_common.dart';
 import 'dashboard_diagnostics_panels.dart';
 
 /// Displays tester connectivity, diagnostics, LLDP, and connection controls.

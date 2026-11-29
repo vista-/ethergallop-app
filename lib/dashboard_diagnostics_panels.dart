@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 
-import 'dashboard_connectivity_panels.dart';
+import 'dashboard_common.dart';
 import 'ethergallop_ble_client.dart';
 import 'ethergallop_report.dart';
 
