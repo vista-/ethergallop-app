@@ -7,7 +7,11 @@ import 'ipv6_format.dart';
 class DnsCaptureDecode {
   /// Creates a decoded DNS summary and detail map.
   const DnsCaptureDecode(this.summary, this.details);
+
+  /// A short label for the decoded message.
   final String summary;
+
+  /// Fields decoded from the message, keyed by their display names.
   final Map<String, String> details;
 }
 
@@ -19,9 +23,10 @@ class _DnsName {
   final int end;
 }
 
-/// Decodes a bounded DNS or mDNS message from [start] to [end].
+/// Decodes a DNS or mDNS message in [packet] from [start] to [end].
 ///
-/// The decoder reads at most 256 bytes and returns partial details for malformed data.
+/// Reads at most 256 bytes and returns any fields decoded before malformed or
+/// incomplete data is found. The range must be within [packet].
 DnsCaptureDecode decodeMdns(List<int> packet, int start, int end) {
   final limit = (start + 256).clamp(start, end).toInt();
   final d = <String, String>{};
@@ -88,6 +93,7 @@ DnsCaptureDecode decodeMdns(List<int> packet, int start, int end) {
     for (var section = 0; section < 4; section++) {
       final count = counts[section];
       if (count > 64) {
+        // Cap work per section so packet counts cannot cause excessive parsing.
         incomplete = true;
         break;
       }

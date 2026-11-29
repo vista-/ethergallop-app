@@ -181,3 +181,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Added typed DHCP gateway and route activity reads. Raw sections remain available.
 - 2026-11-29: Documented BLE snapshot, start operation, and provisional packet guards.
 - 2026-11-29: Moved share title, Markdown, and export actions out of the app root.
+- 2026-11-29: Documented DNS and network control decoders. All 36 focused capture tests pass.

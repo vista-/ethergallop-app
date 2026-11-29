@@ -5,7 +5,14 @@ import 'ipv6_format.dart';
 class NetworkPacketDecode {
   /// Creates a decoded network control packet view.
   const NetworkPacketDecode(this.protocol, this.summary, this.details);
-  final String protocol, summary;
+
+  /// The protocol name shown for this packet.
+  final String protocol;
+
+  /// A short label for the decoded packet.
+  final String summary;
+
+  /// Fields decoded from the packet, keyed by their display names.
   final Map<String, String> details;
 }
 
@@ -77,7 +84,10 @@ const _ospfTypes = <int, String>{
   5: 'Link State Acknowledgment',
 };
 
-/// Decodes the bounded OSPF header fields available in [b] from [p] to [end].
+/// Decodes the OSPF header fields available in [b] from [p] to [end].
+///
+/// Returns fields that fit in the captured range and marks short or malformed
+/// headers in the summary. The range must be within [b].
 NetworkPacketDecode decodeOspf(List<int> b, int p, int end) {
   if (end - p < 1) {
     return const NetworkPacketDecode('OSPF', 'Incomplete OSPF header', {});
@@ -107,6 +117,7 @@ NetworkPacketDecode decodeOspf(List<int> b, int p, int end) {
     'length': '$length',
   };
   if (length < minimum) {
+    // A packet length shorter than its version's fixed header cannot be valid.
     return NetworkPacketDecode('OSPF', 'Malformed OSPFv$version length', d);
   }
   if (end - p < minimum) {
@@ -125,7 +136,10 @@ NetworkPacketDecode decodeOspf(List<int> b, int p, int end) {
   );
 }
 
-/// Decodes LLDP TLVs within the packet range [p] to [end].
+/// Decodes LLDP type, length, and value fields in [b] from [p] to [end].
+///
+/// Returns fields decoded before a truncated TLV or header is found. The range
+/// must be within [b].
 NetworkPacketDecode decodeLldp(List<int> b, int p, int end) {
   var q = p;
   var index = 0;
@@ -146,6 +160,7 @@ NetworkPacketDecode decodeLldp(List<int> b, int p, int end) {
     final h = _be16(b, q), type = h >> 9, len = h & 0x1ff;
     q += 2;
     if (q + len > end) {
+      // Keep the available bytes so a truncated TLV remains inspectable.
       final available = b.sublist(q, end);
       rows['tlv.$index.${names[type] ?? 'Unknown'} (0x${type.toRadixString(16).padLeft(2, '0')})'] =
           'Malformed: truncated; raw ${_hex(available)}';
@@ -267,7 +282,10 @@ NetworkPacketDecode decodeLldp(List<int> b, int p, int end) {
   return null;
 }
 
-/// Decodes CDP TLVs within the packet range [p] to [end].
+/// Decodes the CDP header and TLVs in [b] from [p] to [end].
+///
+/// Returns fields decoded before a truncated or malformed TLV is found. The
+/// range must be within [b].
 NetworkPacketDecode decodeCdp(List<int> b, int p, int end) {
   final d = <String, String>{};
   if (end - p < 4) {
@@ -302,6 +320,7 @@ NetworkPacketDecode decodeCdp(List<int> b, int p, int end) {
     }
     final type = _be16(b, q), len = _be16(b, q + 2);
     if (len < 4 || q + len > end) {
+      // A TLV must include its four-byte header and fit in the capture.
       final raw = b.sublist(q + 4 < end ? q + 4 : end, end);
       rows['tlv.$index.${names[type] ?? 'Unknown'} (0x${type.toRadixString(16).padLeft(4, '0')})'] =
           'Malformed: truncated; raw ${_hex(raw)}';
@@ -343,7 +362,11 @@ NetworkPacketDecode decodeCdp(List<int> b, int p, int end) {
   );
 }
 
-/// Decodes the IS-IS common header and selected PDU fields in the given range.
+/// Decodes the IS-IS common header and selected PDU fields in [b] from [p] to
+/// [end].
+///
+/// Returns fields available in the captured range and labels incomplete or
+/// malformed headers. The range must be within [b].
 NetworkPacketDecode decodeIsis(List<int> b, int p, int end) {
   if (end - p < 1) {
     return const NetworkPacketDecode('IS-IS', 'Incomplete IS-IS header', {});
@@ -356,6 +379,7 @@ NetworkPacketDecode decodeIsis(List<int> b, int p, int end) {
     );
   }
   if (b[p] != 0x83 || b[p + 2] != 1 || b[p + 5] != 1) {
+    // These fixed common-header values identify the IS-IS encapsulation.
     return const NetworkPacketDecode(
       'IS-IS',
       'Malformed IS-IS common header',
@@ -414,7 +438,10 @@ NetworkPacketDecode decodeIsis(List<int> b, int p, int end) {
   );
 }
 
-/// Decodes supported STP, RSTP, and MSTP BPDU fields in the given range.
+/// Decodes supported STP, RSTP, and MSTP BPDU fields in [b] from [p] to [end].
+///
+/// Returns fields available in the captured range and labels unsupported,
+/// incomplete, or malformed BPDUs. The range must be within [b].
 NetworkPacketDecode decodeStp(List<int> b, int p, int end) {
   if (end - p < 4) {
     return const NetworkPacketDecode('STP', 'Incomplete STP BPDU header', {});
@@ -453,6 +480,7 @@ NetworkPacketDecode decodeStp(List<int> b, int p, int end) {
       (version == 0 && (type == 0 || type == 0x80)) ||
       ((version == 2 || version == 3) && type == 2);
   if (!valid) {
+    // BPDU types are defined by version; other combinations are unsupported.
     return NetworkPacketDecode(proto, '$proto BPDU type unsupported', d);
   }
   if (version == 0 && type == 0x80) {
