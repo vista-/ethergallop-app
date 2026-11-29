@@ -3,6 +3,9 @@ import 'ethergallop_ble_client.dart';
 import 'ethergallop_report.dart';
 import 'ipv6_format.dart';
 
+/// Renders connection and tester report fields as Markdown.
+///
+/// Missing reports and empty sections produce explicit no-data text.
 String statusMarkdown({
   required String title,
   required EtherGallopReport? report,
@@ -92,6 +95,10 @@ String _display(Object? value) {
   return formatIpv6Literal(value.toString());
 }
 
+/// Renders captured Ethernet packets as a compact Markdown packet summary.
+///
+/// Decodes bounded Ethernet, VLAN, IPv4, IPv6, and common transport headers.
+/// Incomplete or malformed headers produce summary lines without reading beyond captured bytes.
 String captureMarkdown({
   required String title,
   required List<CaptureRecord> records,

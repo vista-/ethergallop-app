@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'ipv6_format.dart';
 
+/// Holds a DNS summary and decoded detail fields.
 class DnsCaptureDecode {
+  /// Creates a decoded DNS summary and detail map.
   const DnsCaptureDecode(this.summary, this.details);
   final String summary;
   final Map<String, String> details;
@@ -17,6 +19,9 @@ class _DnsName {
   final int end;
 }
 
+/// Decodes a bounded DNS or mDNS message from [start] to [end].
+///
+/// The decoder reads at most 256 bytes and returns partial details for malformed data.
 DnsCaptureDecode decodeMdns(List<int> packet, int start, int end) {
   final limit = (start + 256).clamp(start, end).toInt();
   final d = <String, String>{};
@@ -35,6 +40,7 @@ DnsCaptureDecode decodeMdns(List<int> packet, int start, int end) {
       if ((size & 0xc0) == 0xc0) {
         if (p >= limit) throw const FormatException('truncated DNS pointer');
         final target = ((size & 0x3f) << 8) | packet[p++];
+        // Limit compression jumps and reject loops before following untrusted offsets.
         if (target >= limit - start || !visited.add(target) || ++jumps > 32) {
           throw const FormatException('invalid DNS pointer');
         }

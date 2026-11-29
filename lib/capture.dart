@@ -19,7 +19,11 @@ int _u64le(List<int> b, int o) {
   return n;
 }
 
+/// Capture counters and queue state reported by the device.
+///
+/// [parse] accepts the version 1, 32-byte status payload.
 class CaptureStatus {
+  /// Creates an immutable snapshot of device capture status.
   const CaptureStatus({
     required this.active,
     required this.sessionId,
@@ -42,6 +46,9 @@ class CaptureStatus {
       queueDepth,
       queueCapacity;
 
+  /// Parses one version 1 capture status payload.
+  ///
+  /// Throws [FormatException] when its size, version, flags, or queue counts are invalid.
   static CaptureStatus parse(List<int> bytes) {
     if (bytes.length != 32 ||
         bytes[0] != 1 ||
@@ -63,7 +70,11 @@ class CaptureStatus {
   }
 }
 
+/// One captured frame and its device metadata.
+///
+/// [bytes] contains the captured portion; [originalLength] may be larger.
 class CaptureRecord {
+  /// Creates a record and copies [bytes] to protect it from caller mutation.
   CaptureRecord({
     required this.sequence,
     required this.timestampUs,
@@ -88,7 +99,11 @@ class _Assembly {
   final List<bool> present;
 }
 
+/// Reassembles bounded capture fragments into complete records.
+///
+/// A session change requires [reset]. Incomplete assemblies expire after [timeout].
 class CaptureReassembler {
+  /// Creates a reassembler with a five-second assembly timeout by default.
   CaptureReassembler({this.timeout = const Duration(seconds: 5)});
   final Duration timeout;
   final Map<String, _Assembly> _assemblies = {};
@@ -98,6 +113,7 @@ class CaptureReassembler {
   int discardedBatches = 0, malformedBatches = 0, batchGaps = 0, recordGaps = 0;
   int get assemblyCount => _assemblies.length;
 
+  /// Clears assemblies, sequence history, and counters for a new capture session.
   void reset({int? sessionId}) {
     _assemblies.clear();
     _completed.clear();
@@ -108,6 +124,7 @@ class CaptureReassembler {
     discardedBatches = malformedBatches = batchGaps = recordGaps = 0;
   }
 
+  /// Discards assemblies that have reached [timeout].
   void expire() {
     final now = DateTime.now().microsecondsSinceEpoch;
     final ttl = timeout.inMicroseconds;
@@ -120,6 +137,10 @@ class CaptureReassembler {
     }
   }
 
+  /// Adds one fragment and returns records only when a full batch is available.
+  ///
+  /// Invalid, conflicting, or foreign-session fragments increase discard counts.
+  /// Completed duplicate fragments return no records.
   List<CaptureRecord> add(List<int> fragment) {
     expire();
     if (fragment.length < 16 || fragment[0] != 1 || (fragment[1] & 0xfc) != 0) {
@@ -148,6 +169,7 @@ class CaptureReassembler {
     var a = _assemblies[key];
     if (a == null) {
       if (_assemblies.length >= 8) {
+        // Bound memory when fragments for many batches arrive before completion.
         final oldest = _assemblies.keys.first;
         _assemblies.remove(oldest);
         discardedBatches++;
@@ -178,6 +200,7 @@ class CaptureReassembler {
       final records = _parseBatch(a.data);
       final previous = _lastBatch;
       if (previous != null) {
+        // Half-range ordering handles 32-bit sequence wrap without treating old batches as new.
         final delta = (seq - previous) & _u32;
         if (delta > 0 && delta < 0x80000000) {
           if (delta > 1) batchGaps += delta - 1;
@@ -248,7 +271,9 @@ class CaptureReassembler {
   }
 }
 
+/// Decoded packet fields used by capture rows, details, and display filters.
 class CaptureDecodedPacket {
+  /// Creates a decoded packet view.
   const CaptureDecodedPacket({
     required this.protocol,
     required this.source,
@@ -277,6 +302,9 @@ class CaptureDecodedPacket {
   final List<int> vlanIds;
 }
 
+/// Decodes common Ethernet, VLAN, IP, transport, and discovery protocols.
+///
+/// Truncated or unsupported data produces a partial result instead of an exception.
 CaptureDecodedPacket decodeCapturePacket(CaptureRecord record) {
   final b = record.bytes;
   String mac(int o) => b
@@ -331,6 +359,7 @@ CaptureDecodedPacket decodeCapturePacket(CaptureRecord record) {
   }
   final srcMac = mac(6), dstMac = mac(0);
   var type = _be16(b, 12), p = 14, vlanDepth = 0;
+  // Limit nested tags so malformed frames cannot force unbounded parsing.
   while ((type == 0x8100 || type == 0x88a8 || type == 0x9100) &&
       vlanDepth < 4) {
     if (b.length < p + 2) {
@@ -1128,9 +1157,11 @@ String _ipv4Options(List<int> bytes) => List.generate(
   (i) => bytes.skip(i * 4).take(4).join('.'),
 ).join(', ');
 
+/// Returns a readable DHCPv4 option label, including its numeric code.
 String dhcp4OptionName(int code) =>
     '${_dhcp4Options[code] ?? 'Option $code'} (0x${code.toRadixString(16).padLeft(2, '0')})';
 
+/// Decodes supported DHCPv4 option values and marks malformed lengths.
 String decodeDhcp4OptionValue(int code, List<int> value) {
   String malformed() =>
       '${_hexBytes(value)} (malformed length ${value.length})';
@@ -1473,5 +1504,6 @@ const _ipProtocolNames = <int, String>{
   132: 'SCTP',
 };
 
+/// Returns the known name for an IP protocol number, or its numeric label.
 String captureIpProtocolLabel(int number) =>
     '${_ipProtocolNames[number] ?? 'Unknown'} (0x${number.toRadixString(16).padLeft(2, '0')})';

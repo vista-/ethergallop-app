@@ -31,13 +31,43 @@ The review does not prove physical BLE behavior or Android behavior.
 | High | Android readiness | `android/app/src/main/AndroidManifest.xml` has no BLE permissions. `android/app/build.gradle.kts` uses a sample application ID. | Decide the Android view policy. Add platform configuration and device tests in a separate delivery phase. |
 | Medium | Dashboard state | `main.dart` updates a timer and progress flags from `build`. It also holds share orchestration and all dashboard panels. | Move progress state into a controller. Move dashboard widgets into feature files without changing the layout. |
 | Medium | Capture state and view | `capture_page.dart` owns lifecycle stop, display filter, paused rows, decoding cache, and widgets. | Move capture presentation state behind a controller. Keep scroll position and text input in the widget. |
+| Medium | Capture lifecycle owner | `capture_page.dart` stops capture on background entry. The app keeps that page mounted through a tab wrapper. | Move the background rule to an app-owned controller before Android navigation changes. |
 | Medium | Report data | `ethergallop_report.dart` validates the envelope, but `section()` returns dynamic maps. Views repeat key checks. | Add typed accessors only for fields used by several features. Keep raw sections for compatibility. |
+| Medium | Route export coupling | `main.dart` reads route report text through a `GlobalKey` on `RouteProbePageState`. | Expose route report state through a feature controller when the route state moves. |
 | Medium | Public documentation | Most public Dart classes and functions lack Dartdoc. Protocol limits and state transitions are hard to find. | Document public contracts and non-obvious state changes during each extraction. |
 | Low | Shared formatting | `main.dart`, `share_report.dart`, and `capture_page.dart` format related fields separately. | Share a formatter only where output must be identical. Keep different display needs separate. |
 
 The capture parser, filter parser, report transfer, PCAP writer, and share formatters already have focused tests.
 Keep their wire behavior stable. Do not rewrite them to match a folder pattern.
 The current `EtherGallopClient` interface supports test clients. Keep that test seam.
+
+### Source map
+
+| Source | Current owner | Main tests |
+| --- | --- | --- |
+| `main.dart` | App root, share actions, dashboard, connection controls, and report panels. | `widget_test.dart`, `share_report_test.dart` |
+| `route_probe_page.dart` | Route commands, statistics, CLI text, and Route widgets. | `route_probe_page_test.dart`, `widget_test.dart` |
+| `capture_page.dart` | Capture controls, lifecycle, display state, and packet details. | `widget_test.dart` |
+| `ethergallop_ble_client.dart` | BLE connection, report transfer, capture sessions, and device commands. | `ethergallop_ble_client_test.dart` |
+| `ethergallop_report.dart` | Report envelope and chunk protocol. | `ethergallop_report_test.dart` |
+| `capture.dart` | Capture status, fragment assembly, and packet decoding. | `capture_test.dart` |
+| `capture_filter.dart` | Display filter parsing and matching. | `capture_filter_test.dart` |
+| `capture_dns.dart`, `capture_network_protocols.dart` | Protocol detail decoders. | `capture_dns_test.dart`, `capture_test.dart` |
+| `share_report.dart`, `share_export.dart`, `pcap_export.dart` | Export text, PDF, share calls, and PCAP bytes. | Matching export tests and `widget_test.dart` |
+
+### Change risks
+
+- A route controller must ignore stale reports after a target change or disconnect.
+- A capture controller must stop a session on background entry, even during a start request.
+- A BLE extraction must keep connection generation and capture operation checks together.
+- A report accessor must not treat an absent section as a failed test.
+- Export text changes can affect files that users compare or process.
+- Native Cupertino controls can need different behavior on Android.
+
+The existing tests cover parsers and many widget paths.
+They do not cover every BLE event order, a real bond, or Android permissions.
+Add focused controller tests before moving asynchronous state.
+Keep the current widget tests as integration checks.
 
 ## Target boundaries
 
@@ -104,7 +134,7 @@ Do not edit the three pre-existing handover changes.
 | R4 | Separate BLE report transfer and capture session state from connection orchestration. | Generation and retry tests pass. No GATT behavior changes. | Ready after R3 |
 | R5 | Extract dashboard progress and share orchestration. Split large dashboard widgets. | Layout tests and share output pass. | Ready after R4 |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Ready after R5 |
-| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Ongoing with each chunk |
+| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Capture and report API comments done; more work remains |
 | R8 | Prepare Android configuration and platform views after owner decisions. | Android BLE and share work on a device. | Decision pending |
 
 ## Verification for each chunk
@@ -128,3 +158,8 @@ Check large text, dark mode, screen reader labels, and narrow screens.
 
 Shared logic work can proceed while these decisions remain open.
 Record the answers here before platform view work starts.
+
+## Progress log
+
+- 2026-11-29: Recorded the source map and change risks after the baseline review.
+- 2026-11-29: Added capture, report, and export API comments. Reviewed the comments against current behavior.

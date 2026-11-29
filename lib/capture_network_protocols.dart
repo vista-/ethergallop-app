@@ -1,7 +1,9 @@
 /// Small bounded decoders for common link and routing control packets.
 import 'ipv6_format.dart';
 
+/// Holds a network protocol summary and decoded detail fields.
 class NetworkPacketDecode {
+  /// Creates a decoded network control packet view.
   const NetworkPacketDecode(this.protocol, this.summary, this.details);
   final String protocol, summary;
   final Map<String, String> details;
@@ -75,6 +77,7 @@ const _ospfTypes = <int, String>{
   5: 'Link State Acknowledgment',
 };
 
+/// Decodes the bounded OSPF header fields available in [b] from [p] to [end].
 NetworkPacketDecode decodeOspf(List<int> b, int p, int end) {
   if (end - p < 1) {
     return const NetworkPacketDecode('OSPF', 'Incomplete OSPF header', {});
@@ -122,6 +125,7 @@ NetworkPacketDecode decodeOspf(List<int> b, int p, int end) {
   );
 }
 
+/// Decodes LLDP TLVs within the packet range [p] to [end].
 NetworkPacketDecode decodeLldp(List<int> b, int p, int end) {
   var q = p;
   var index = 0;
@@ -263,6 +267,7 @@ NetworkPacketDecode decodeLldp(List<int> b, int p, int end) {
   return null;
 }
 
+/// Decodes CDP TLVs within the packet range [p] to [end].
 NetworkPacketDecode decodeCdp(List<int> b, int p, int end) {
   final d = <String, String>{};
   if (end - p < 4) {
@@ -338,6 +343,7 @@ NetworkPacketDecode decodeCdp(List<int> b, int p, int end) {
   );
 }
 
+/// Decodes the IS-IS common header and selected PDU fields in the given range.
 NetworkPacketDecode decodeIsis(List<int> b, int p, int end) {
   if (end - p < 1) {
     return const NetworkPacketDecode('IS-IS', 'Incomplete IS-IS header', {});
@@ -408,6 +414,7 @@ NetworkPacketDecode decodeIsis(List<int> b, int p, int end) {
   );
 }
 
+/// Decodes supported STP, RSTP, and MSTP BPDU fields in the given range.
 NetworkPacketDecode decodeStp(List<int> b, int p, int end) {
   if (end - p < 4) {
     return const NetworkPacketDecode('STP', 'Incomplete STP BPDU header', {});

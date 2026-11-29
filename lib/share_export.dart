@@ -8,6 +8,9 @@ import 'package:share_plus/share_plus.dart';
 import 'capture.dart';
 import 'pcap_export.dart';
 
+/// Shares capture records as a PCAP file named from [title].
+///
+/// [sharePositionOrigin] sets the popover anchor required by iPad.
 Future<void> sharePcap({
   required String title,
   required List<CaptureRecord> records,
@@ -30,6 +33,9 @@ Future<void> sharePcap({
   );
 }
 
+/// Builds and shares [body] as a PDF file named from [title].
+///
+/// [sharePositionOrigin] sets the popover anchor required by iPad.
 Future<void> sharePdf({
   required String title,
   required String body,
@@ -52,6 +58,9 @@ Future<void> sharePdf({
   );
 }
 
+/// Builds a PDF with a title and plain-text body using the bundled mono font.
+///
+/// The body supports basic Markdown cleanup and wraps into 20-line text blocks.
 Future<Uint8List> buildPdf({
   required String title,
   required String body,

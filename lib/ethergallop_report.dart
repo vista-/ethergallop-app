@@ -2,33 +2,52 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+/// Holds a validated report envelope and its raw data sections.
+///
+/// Use [fromBytes] for decoded device data. Keep [data] for compatibility
+/// with report fields that do not have typed accessors.
 class EtherGallopReport {
+  /// Creates a report from an already validated revision and data map.
   const EtherGallopReport({required this.revision, required this.data});
 
+  /// Identifies the report snapshot used by chunk transfer.
   final int revision;
+
+  /// Stores report fields as decoded JSON values.
   final Map<String, dynamic> data;
 
+  /// Whether the tester reports an active Ethernet link.
   bool get linkUp => data['linkUp'] as bool;
+
+  /// Whether the tester reports a configured IPv4 address.
   bool get ipv4Configured => data['ipv4Configured'] as bool;
 
+  /// Returns a named object section, or null when the section is absent or invalid.
   Map<String, dynamic>? section(String name) {
     final value = data[name];
     return value is Map<String, dynamic> ? value : null;
   }
 
+  /// Decodes and validates a version 1 report envelope from UTF-8 JSON bytes.
+  ///
+  /// Throws [FormatException] when the envelope, revision, or link state is invalid.
   factory EtherGallopReport.fromBytes(List<int> bytes) {
     final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Report envelope must be a JSON object.');
     }
     if (decoded['version'] != 1) {
-      throw FormatException('Unsupported report version: ${decoded['version']}');
+      throw FormatException(
+        'Unsupported report version: ${decoded['version']}',
+      );
     }
 
     final revision = decoded['revision'];
     final data = decoded['data'];
     if (revision is! int || revision < 0 || data is! Map<String, dynamic>) {
-      throw const FormatException('Report envelope has invalid revision or data.');
+      throw const FormatException(
+        'Report envelope has invalid revision or data.',
+      );
     }
     if (data['linkUp'] is! bool || data['ipv4Configured'] is! bool) {
       throw const FormatException('Report data has invalid link state.');
@@ -38,17 +57,27 @@ class EtherGallopReport {
   }
 }
 
+/// Describes the revision, chunk count, and byte length of one report transfer.
 class ReportTransferDescriptor {
+  /// Creates a descriptor with values supplied by the transfer header.
   const ReportTransferDescriptor({
     required this.revision,
     required this.chunkCount,
     required this.totalLength,
   });
 
+  /// Report revision shared by every chunk.
   final int revision;
+
+  /// Number of chunks required to assemble the report.
   final int chunkCount;
+
+  /// Expected report size in bytes.
   final int totalLength;
 
+  /// Parses the fixed 12-byte little-endian descriptor.
+  ///
+  /// Rejects invalid indexes, empty transfers, and sizes above one MiB.
   factory ReportTransferDescriptor.parse(List<int> bytes) {
     if (bytes.length != 12) {
       throw const FormatException('Report descriptor must be 12 bytes.');
@@ -73,7 +102,9 @@ class ReportTransferDescriptor {
   }
 }
 
+/// Holds one report chunk or a stale-frame marker from the device.
 class ReportChunkFrame {
+  /// Creates a frame from parsed header values and its payload.
   const ReportChunkFrame({
     required this.revision,
     required this.index,
@@ -82,17 +113,32 @@ class ReportChunkFrame {
     required this.payload,
   });
 
+  /// Report revision attached to this frame.
   final int revision;
+
+  /// Zero-based position of this payload in the report.
   final int index;
+
+  /// Number of chunks declared by this frame.
   final int chunkCount;
+
+  /// Total report size declared by this frame.
   final int totalLength;
+
+  /// Bytes carried after the 12-byte frame header.
   final List<int> payload;
 
+  /// Whether this frame marks a stale report instead of carrying a chunk.
   bool get isStale => chunkCount == 0;
 
+  /// Parses a little-endian chunk frame and validates its header.
+  ///
+  /// A stale marker must have no payload. A data frame must have a valid index and size.
   factory ReportChunkFrame.parse(List<int> bytes) {
     if (bytes.length < 12) {
-      throw const FormatException('Report chunk frame must be at least 12 bytes.');
+      throw const FormatException(
+        'Report chunk frame must be at least 12 bytes.',
+      );
     }
     final data = ByteData.sublistView(Uint8List.fromList(bytes));
     final frame = ReportChunkFrame(
@@ -113,9 +159,15 @@ class ReportChunkFrame {
   }
 }
 
+/// Encodes report requests and validates chunk transfers from the tester.
 class ReportProtocol {
+  /// Maximum report size accepted during assembly.
   static const maximumReportLength = 1024 * 1024;
 
+  /// Requests one chunk and waits for a matching frame, retrying on timeout.
+  ///
+  /// A stale marker or frame from another revision ends the wait for that attempt.
+  /// [maxRetries] counts retries after the first request. Stream errors propagate.
   static Future<ReportChunkFrame> requestChunk({
     required Stream<ReportChunkFrame> frames,
     required int revision,
@@ -129,18 +181,21 @@ class ReportProtocol {
     }
     for (var attempt = 0; ; attempt++) {
       final response = Completer<ReportChunkFrame>();
-      final subscription = frames.listen((frame) {
-        if (!response.isCompleted &&
-            (frame.isStale ||
-                frame.revision != revision ||
-                (frame.revision == revision && frame.index == index))) {
-          response.complete(frame);
-        }
-      }, onError: (Object error, StackTrace stackTrace) {
-        if (!response.isCompleted) {
-          response.completeError(error, stackTrace);
-        }
-      });
+      final subscription = frames.listen(
+        (frame) {
+          if (!response.isCompleted &&
+              (frame.isStale ||
+                  frame.revision != revision ||
+                  (frame.revision == revision && frame.index == index))) {
+            response.complete(frame);
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!response.isCompleted) {
+            response.completeError(error, stackTrace);
+          }
+        },
+      );
       try {
         await sendRequest();
         return await response.future.timeout(timeout);
@@ -156,6 +211,7 @@ class ReportProtocol {
     }
   }
 
+  /// Encodes a chunk request as a six-byte little-endian revision and index.
   static List<int> chunkRequest(int revision, int index) {
     final data = ByteData(6)
       ..setUint32(0, revision, Endian.little)
@@ -163,6 +219,9 @@ class ReportProtocol {
     return data.buffer.asUint8List();
   }
 
+  /// Validates and joins all frames, then decodes the report envelope.
+  ///
+  /// Rejects missing, duplicate, stale, mismatched, oversized, or incomplete chunks.
   static EtherGallopReport assemble(
     ReportTransferDescriptor descriptor,
     Iterable<ReportChunkFrame> frames,
@@ -179,7 +238,9 @@ class ReportProtocol {
           frame.totalLength != descriptor.totalLength ||
           frame.index >= chunks.length ||
           chunks[frame.index] != null) {
-        throw const FormatException('Report chunks do not match the descriptor.');
+        throw const FormatException(
+          'Report chunks do not match the descriptor.',
+        );
       }
       chunks[frame.index] = frame.payload;
     }
@@ -189,7 +250,9 @@ class ReportProtocol {
 
     final bytes = chunks.expand((chunk) => chunk!).toList(growable: false);
     if (bytes.length != descriptor.totalLength) {
-      throw const FormatException('Report byte length does not match descriptor.');
+      throw const FormatException(
+        'Report byte length does not match descriptor.',
+      );
     }
     final report = EtherGallopReport.fromBytes(bytes);
     if (report.revision != descriptor.revision) {

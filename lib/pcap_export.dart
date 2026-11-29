@@ -3,6 +3,10 @@ import 'dart:typed_data';
 import 'capture.dart';
 
 /// Builds a classic microsecond-resolution PCAP containing Ethernet frames.
+///
+/// Timestamps start at the earliest captured timestamp because device clocks lack
+/// a wall-clock origin. The file uses a synthetic 1970 epoch and a 384-byte snap length.
+/// Throws [ArgumentError] for negative timestamps or invalid record lengths.
 Uint8List buildPcap(List<CaptureRecord> records) {
   const snapLength = 384;
   const maxUint32 = 0xffffffff;

@@ -1,6 +1,9 @@
 import 'dart:io';
 
 /// Renders 16 address bytes in RFC 5952 form.
+///
+/// Compresses the longest zero run and keeps the first run when lengths tie.
+/// IPv4-mapped addresses use dotted decimal for the final four bytes.
 String formatIpv6Bytes(List<int> bytes, [int offset = 0]) {
   RangeError.checkValidRange(offset, offset + 16, bytes.length);
   final fields = List<int>.generate(

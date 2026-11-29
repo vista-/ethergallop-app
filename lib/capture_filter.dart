@@ -9,13 +9,18 @@ typedef _Predicate = bool Function(
 
 /// Local display filter subset. Filters records already received by phone.
 class CaptureFilter {
+  /// Creates a filter from its parsed predicate.
   CaptureFilter._(this._test);
 
   final _Predicate _test;
 
+  /// Returns whether [record] and its decoded [packet] satisfy this filter.
   bool matches(CaptureRecord record, CaptureDecodedPacket packet) =>
       _test(record, packet);
 
+  /// Parses the supported local display filter syntax.
+  ///
+  /// Empty input matches every record. Invalid syntax and values throw [FormatException].
   static CaptureFilter parse(String input) {
     if (input.length > 512) {
       throw const FormatException('Filter is limited to 512 characters');
@@ -47,6 +52,7 @@ class CaptureFilter {
     late _Predicate Function() parseAnd;
     late _Predicate Function() parseUnary;
 
+    // Separate levels make && bind more tightly than ||.
     parseOr = () {
       var predicate = parseAnd();
       while (at < tokens.length && tokens[at] == '||') {
@@ -167,6 +173,7 @@ class CaptureFilter {
           prefix > parsed.rawAddress.length * 8) {
         throw const FormatException('Invalid CIDR prefix');
       }
+      // Compare prefix bits directly so CIDR matching does not normalize host addresses.
       bool addressMatches(String? actual) {
         final actualAddress = actual == null
             ? null
