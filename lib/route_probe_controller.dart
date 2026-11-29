@@ -138,17 +138,19 @@ class RouteProbeController extends ChangeNotifier {
     final report = client.report;
     if (report != null) {
       final routeProbe = report.section('routeProbe');
+      // Accept one completed report per revision for the selected target.
       if (_pingRunning &&
           routeProbe?['mode'] == 'ping' &&
           routeProbe?['target'] == _pingHost &&
           routeProbe?['active'] != true &&
-          report.revision != _lastPingRevision) {
+          _isNewRevision(report.revision, _lastPingRevision)) {
         _lastPingRevision = report.revision;
         _recordPingResult(routeProbe);
         _pingResultReady = true;
       }
 
       final round = routeProbe?['round'];
+      // Count each increasing round once, even if the client repeats it.
       if (_mtrRunning &&
           routeProbe?['mode'] == 'mtr' &&
           routeProbe?['target'] == _mtrHost &&
@@ -247,6 +249,13 @@ class RouteProbeController extends ChangeNotifier {
   void _notifyListeners() {
     if (!_disposed) notifyListeners();
   }
+}
+
+bool _isNewRevision(int revision, int? previous) {
+  if (previous == null) return true;
+  // The firmware revision wraps at 32 bits. Half-range ordering rejects old reports.
+  final difference = (revision - previous) & 0xffffffff;
+  return difference > 0 && difference < 0x80000000;
 }
 
 String _asString(dynamic value) => value is String ? value : '';

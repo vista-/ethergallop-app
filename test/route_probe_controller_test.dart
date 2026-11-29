@@ -45,6 +45,45 @@ class _Client extends EtherGallopClient {
 }
 
 void main() {
+  test('ping ignores old reports and accepts a wrapped revision', () async {
+    final client = _Client()
+      ..reportValue = EtherGallopReport(
+        revision: 0xffffffff,
+        data: const {'routeProbe': null},
+      );
+    final controller = RouteProbeController(client);
+    addTearDown(controller.dispose);
+
+    final start = controller.startPing('192.0.2.1');
+    controller.stopPing();
+    client.publish(0xfffffffe, {
+      'mode': 'ping',
+      'target': '192.0.2.1',
+      'active': false,
+      'hops': const [],
+    });
+    client.publish(0, {
+      'mode': 'ping',
+      'target': '192.0.2.2',
+      'active': false,
+      'hops': const [],
+    });
+    expect(controller.pingStats.sent, 0);
+
+    client.publish(0, {
+      'mode': 'ping',
+      'target': '192.0.2.1',
+      'active': false,
+      'hops': [
+        {'status': 'echoReply', 'responder': '192.0.2.1', 'rttMs': 2.0},
+      ],
+    });
+    client.pingResult.complete(true);
+    await start;
+    expect(controller.pingStats.sent, 1);
+    expect(controller.pingRunning, isFalse);
+  });
+
   test('ping stop waits for the in-flight matching report', () async {
     final client = _Client();
     final controller = RouteProbeController(client);

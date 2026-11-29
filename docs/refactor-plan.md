@@ -137,7 +137,7 @@ Do not edit the three pre-existing handover changes.
 | R5a | Extract dashboard progress state and share orchestration. | Progress and share tests pass. | Ready after R2 |
 | R5b | Split dashboard widgets into feature files. | Layout tests pass without visible changes. | Ready after R5a |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Ready after R5b |
-| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Capture and report API comments done; more work remains |
+| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Capture, report, and route comments done; more work remains |
 | R8 | Prepare Android configuration and platform views after owner decisions. | Android BLE and share work on a device. | Decision pending |
 
 ## Verification for each chunk
@@ -172,3 +172,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Moved capture rows and counters out of the BLE client. All 123 tests pass.
 - 2026-11-29: Made capture lifecycle app-owned. Background and in-flight start tests pass.
 - 2026-11-29: Moved report transfer coordination out of the BLE client. All 128 tests pass.
+- 2026-11-29: Documented route controls and guarded wrapped report revisions. All 129 tests pass.

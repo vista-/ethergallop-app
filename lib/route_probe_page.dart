@@ -9,9 +9,12 @@ import 'route_probe_logic.dart';
 
 enum _Destination { gateway, cloudflare, google, custom }
 
+/// Displays route probe controls and results from a shared controller.
 class RouteProbePage extends StatefulWidget {
+  /// Creates a route probe page backed by [controller].
   const RouteProbePage({super.key, required this.controller});
 
+  /// Controller that owns probe commands and report state.
   final RouteProbeController controller;
 
   @override
