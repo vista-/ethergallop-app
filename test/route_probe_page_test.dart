@@ -1,5 +1,7 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show ContinuousRectangleBorder;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
 import 'package:ethergallop/route_probe_page.dart';
@@ -47,6 +49,57 @@ class _Client extends EtherGallopClient {
 }
 
 void main() {
+  testWidgets(
+    'route controls show four native destinations and Flutter squircle buttons',
+    (tester) async {
+      await tester.pumpWidget(
+        CupertinoApp(home: RouteProbePage(client: _Client())),
+      );
+
+      final segmented = tester.widget<CNSegmentedControl>(
+        find.byType(CNSegmentedControl),
+      );
+      expect(segmented.labels, ['Gateway', '1.1.1.1', 'google.com', 'Custom']);
+      expect(segmented.height, 52);
+      expect(segmented.color, CupertinoColors.systemBlue);
+
+      expect(find.byType(CNButton), findsNothing);
+      expect(find.text('Start MTR'), findsOneWidget);
+      expect(find.text('Start continuous ping'), findsOneWidget);
+      for (final label in ['Start MTR', 'Start continuous ping']) {
+        final buttonSemantics = find.ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics &&
+                widget.properties.label == label &&
+                widget.properties.button == true,
+          ),
+        );
+        expect(buttonSemantics, findsOneWidget);
+      }
+      final continuousShapes = find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is ShapeDecoration &&
+            (widget.decoration as ShapeDecoration).shape
+                is ContinuousRectangleBorder,
+      );
+      expect(
+        find.ancestor(of: find.text('Start MTR'), matching: continuousShapes),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: find.text('Start continuous ping'),
+          matching: continuousShapes,
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+    },
+  );
+
   testWidgets('route report is empty before probes have results', (
     tester,
   ) async {

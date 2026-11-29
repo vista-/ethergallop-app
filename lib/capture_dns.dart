@@ -69,9 +69,9 @@ DnsCaptureDecode decodeMdns(List<int> packet, int start, int end) {
         '${response ? 'Response' : 'Query'} (0x${flags.toRadixString(16).padLeft(4, '0')})';
     final opcode = (flags >> 11) & 15, rcode = flags & 15;
     d['opcode'] =
-        '${const {0: 'Standard query'}[opcode] ?? 'Opcode'} ($opcode, 0x${opcode.toRadixString(16)})';
+        '${const {0: 'Standard query'}[opcode] ?? 'Opcode'} (0x${opcode.toRadixString(16)})';
     d['rcode'] =
-        '${const {0: 'No error', 1: 'Format error', 2: 'Server failure', 3: 'Name error', 4: 'Not implemented', 5: 'Refused'}[rcode] ?? 'Unknown'} ($rcode, 0x${rcode.toRadixString(16)})';
+        '${const {0: 'No error', 1: 'Format error', 2: 'Server failure', 3: 'Name error', 4: 'Not implemented', 5: 'Refused'}[rcode] ?? 'Unknown'} (0x${rcode.toRadixString(16)})';
     d['questions'] = '${counts[0]}';
     d['answers'] = '${counts[1]}';
     d['authorityRecords'] = '${counts[2]}';
@@ -93,7 +93,7 @@ DnsCaptureDecode decodeMdns(List<int> packet, int start, int end) {
               cls = rawClass & 0x7fff;
           p += 4;
           d['question${++questionIndex}'] =
-              '$owner ${_typeName(type)} ($type, 0x${type.toRadixString(16).padLeft(4, '0')}) class ${_className(cls)} ($cls, 0x${cls.toRadixString(16).padLeft(4, '0')})${(rawClass & 0x8000) != 0 ? ' QU' : ''}';
+              '$owner ${_typeName(type)} (0x${type.toRadixString(16).padLeft(4, '0')}) class ${_className(cls)} (0x${cls.toRadixString(16).padLeft(4, '0')})${(rawClass & 0x8000) != 0 ? ' QU' : ''}';
           continue;
         }
         if (p + 10 > limit) throw const FormatException('short DNS record');
@@ -156,7 +156,7 @@ DnsCaptureDecode decodeMdns(List<int> packet, int start, int end) {
           'additional',
         ][section];
         d['$sectionName${++recordIndex}'] =
-            '$owner ${_typeName(type)} ($type, 0x${type.toRadixString(16).padLeft(4, '0')}) class ${cls & 0x7fff} (0x${(cls & 0x7fff).toRadixString(16).padLeft(4, '0')}) ttl $ttl${(cls & 0x8000) != 0 ? ' cache-flush' : ''}${value.isEmpty ? '' : ' $value'}';
+            '$owner ${_typeName(type)} (0x${type.toRadixString(16).padLeft(4, '0')}) class ${cls & 0x7fff} (0x${(cls & 0x7fff).toRadixString(16).padLeft(4, '0')}) ttl $ttl${(cls & 0x8000) != 0 ? ' cache-flush' : ''}${value.isEmpty ? '' : ' $value'}';
         p = recordEnd;
       }
     }

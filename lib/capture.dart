@@ -968,9 +968,9 @@ CaptureDecodedPacket _decodeTransport(
       '${isV6 ? 'ICMPv6' : 'ICMPv4'} ${typeName ?? 'Unknown type'} (type $type)',
       {
         'code':
-            '${codeName ?? 'Unknown code'} ($code, 0x${code.toRadixString(16).padLeft(2, '0')})',
+            '${codeName ?? 'Unknown code'} (0x${code.toRadixString(16).padLeft(2, '0')})',
         'icmpType':
-            '${typeName ?? 'Unknown type'} ($type, 0x${type.toRadixString(16).padLeft(2, '0')})',
+            '${typeName ?? 'Unknown type'} (0x${type.toRadixString(16).padLeft(2, '0')})',
         ...ipDetails,
       },
       null,
@@ -1126,6 +1126,90 @@ const _dhcp6Options = <int, String>{
   24: 'Domain Search List',
 };
 
+String _hexBytes(List<int> bytes) => bytes.isEmpty
+    ? '(empty)'
+    : bytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join(' ');
+
+String _ipv4Options(List<int> bytes) => List.generate(
+  bytes.length ~/ 4,
+  (i) => bytes.skip(i * 4).take(4).join('.'),
+).join(', ');
+
+String _dhcp4OptionValue(int code, List<int> value) {
+  String malformed() =>
+      '${_hexBytes(value)} (malformed length ${value.length})';
+  if (code == 1 || code == 54)
+    return value.length == 4 ? value.join('.') : malformed();
+  if (code == 3 || code == 6)
+    return value.isNotEmpty && value.length % 4 == 0
+        ? _ipv4Options(value)
+        : malformed();
+  if (code == 12 || code == 15) return utf8.decode(value, allowMalformed: true);
+  if (code == 51 || code == 58 || code == 59) {
+    return value.length == 4 ? '${_u32be(value, 0)} seconds' : malformed();
+  }
+  if (code == 53) {
+    return value.length == 1
+        ? '${_dhcp4Types[value[0]] ?? 'Unknown'} (0x${value[0].toRadixString(16).padLeft(2, '0')})'
+        : malformed();
+  }
+  if (code == 55) {
+    return value.isEmpty
+        ? malformed()
+        : value
+              .map(
+                (v) =>
+                    '${_dhcp4Options[v] ?? 'Option $v'} (0x${v.toRadixString(16).padLeft(2, '0')})',
+              )
+              .join(', ');
+  }
+  if (code == 61) {
+    return value.length >= 2
+        ? 'Hardware type ${value[0]}: ${_hexBytes(value.sublist(1))}'
+        : malformed();
+  }
+  return _hexBytes(value);
+}
+
+String _dhcp6OptionValue(int code, List<int> value) {
+  String malformed() =>
+      '${_hexBytes(value)} (malformed length ${value.length})';
+  if (code == 13) {
+    if (value.length < 2) return malformed();
+    final status = _be16(value, 0);
+    final name =
+        const {
+          0: 'Success',
+          1: 'UnspecFail',
+          2: 'NoAddrsAvail',
+          3: 'NoBinding',
+          4: 'NotOnLink',
+          5: 'UseMulticast',
+          6: 'NoPrefixAvail',
+        }[status] ??
+        'Unknown';
+    return '$name (0x${status.toRadixString(16).padLeft(4, '0')})${value.length > 2 ? ': ${utf8.decode(value.sublist(2), allowMalformed: true)}' : ''}';
+  }
+  if (code == 23)
+    return value.isNotEmpty && value.length % 16 == 0
+        ? List.generate(
+            value.length ~/ 16,
+            (i) => _ipv6Address(value, i * 16),
+          ).join(', ')
+        : malformed();
+  if (code == 7) return value.length == 1 ? '${value[0]}' : malformed();
+  if (code == 8) return value.length == 2 ? '${_be16(value, 0)}' : malformed();
+  if (code == 6)
+    return value.isNotEmpty && value.length % 2 == 0
+        ? List.generate(value.length ~/ 2, (i) {
+            final n = _be16(value, i * 2);
+            return '${_dhcp6Options[n] ?? 'Option $n'} (0x${n.toRadixString(16).padLeft(4, '0')})';
+          }).join(', ')
+        : malformed();
+  if (code == 14) return value.isEmpty ? 'Enabled' : malformed();
+  return _hexBytes(value);
+}
+
 CaptureDecodedPacket _decodeDhcpV4(
   Uint8List b,
   int p,
@@ -1166,10 +1250,10 @@ CaptureDecodedPacket _decodeDhcpV4(
   }
   final op = b[p];
   d['bootpOperation'] = op == 1
-      ? 'Boot Request (1, 0x01)'
+      ? 'Boot Request (0x01)'
       : op == 2
-      ? 'Boot Reply (2, 0x02)'
-      : 'Unknown ($op, 0x${op.toRadixString(16).padLeft(2, '0')})';
+      ? 'Boot Reply (0x02)'
+      : 'Unknown (0x${op.toRadixString(16).padLeft(2, '0')})';
   if (end - p >= 8) {
     d['transactionId'] =
         '0x${_u32be(b, p + 4).toRadixString(16).padLeft(8, '0')}';
@@ -1237,6 +1321,8 @@ CaptureDecodedPacket _decodeDhcpV4(
     );
   }
   final optionNames = <String>[];
+  final optionDetails = <String, String>{};
+  var optionIndex = 0;
   var q = p + 240, ended = false;
   while (q < end) {
     final code = b[q++];
@@ -1260,10 +1346,15 @@ CaptureDecodedPacket _decodeDhcpV4(
       '${_dhcp4Options[code] ?? 'Option $code'} (0x${code.toRadixString(16).padLeft(2, '0')})',
     );
     final value = b.sublist(q, q + length);
+    optionDetails['tlv.$optionIndex.${optionNames.last}'] = _dhcp4OptionValue(
+      code,
+      value,
+    );
+    optionIndex++;
     if (code == 53 && length == 1) {
       final type = _dhcp4Types[value[0]];
       d['messageType'] =
-          '${type ?? 'Unknown'} (${value[0]}, 0x${value[0].toRadixString(16).padLeft(2, '0')})';
+          '${type ?? 'Unknown'} (0x${value[0].toRadixString(16).padLeft(2, '0')})';
     }
     if (code == 54 && length == 4) d['serverIdentifier'] = value.join('.');
     q += length;
@@ -1277,6 +1368,7 @@ CaptureDecodedPacket _decodeDhcpV4(
               : '${optionNames.join(', ')}; options ended without End marker'),
   );
   d.putIfAbsent('messageType', () => 'Not present');
+  d.addAll(optionDetails);
   return out('DHCPv4', s, dst, 'DHCPv4 ${d['messageType']}', d, sp, dp);
 }
 
@@ -1296,8 +1388,7 @@ CaptureDecodedPacket _decodeDhcpV6(
     return out('DHCPv6', s, dst, 'DHCPv6 header incomplete', d, sp, dp);
   }
   final type = b[p], name = _dhcp6Types[type] ?? 'Unknown';
-  d['messageType'] =
-      '$name ($type, 0x${type.toRadixString(16).padLeft(2, '0')})';
+  d['messageType'] = '$name (0x${type.toRadixString(16).padLeft(2, '0')})';
   var q = p + 1;
   if (type == 12 || type == 13) {
     if (end - q < 33) {
@@ -1325,6 +1416,8 @@ CaptureDecodedPacket _decodeDhcpV6(
     q += 3;
   }
   final options = <String>[];
+  final optionDetails = <String, String>{};
+  var optionIndex = 0;
   while (q < end) {
     if (end - q < 4) {
       d['options'] =
@@ -1340,10 +1433,15 @@ CaptureDecodedPacket _decodeDhcpV6(
     }
     final label = _dhcp6Options[code] ?? 'Option $code';
     options.add('$label (0x${code.toRadixString(16).padLeft(4, '0')})');
+    optionDetails['tlv.$optionIndex.${options.last}'] = _dhcp6OptionValue(
+      code,
+      b.sublist(q, q + length),
+    );
+    optionIndex++;
     if (code == 13 && length >= 2) {
       final status = _be16(b, q);
       d['statusCode'] =
-          '${const {0: 'Success', 1: 'UnspecFail', 2: 'NoAddrsAvail', 3: 'NoBinding', 4: 'NotOnLink', 5: 'UseMulticast', 6: 'NoPrefixAvail'}[status] ?? 'Unknown'} ($status, 0x${status.toRadixString(16).padLeft(4, '0')})';
+          '${const {0: 'Success', 1: 'UnspecFail', 2: 'NoAddrsAvail', 3: 'NoBinding', 4: 'NotOnLink', 5: 'UseMulticast', 6: 'NoPrefixAvail'}[status] ?? 'Unknown'} (0x${status.toRadixString(16).padLeft(4, '0')})';
       if (length > 2) {
         d['statusMessage'] = String.fromCharCodes(
           b.skip(q + 2).take(length - 2).where((v) => v >= 32 && v < 127),
@@ -1358,6 +1456,7 @@ CaptureDecodedPacket _decodeDhcpV6(
         ? (d.containsKey('payload') ? 'Not fully captured' : 'None')
         : '${options.join(', ')}${d.containsKey('payload') ? '; additional data not captured' : ''}',
   );
+  d.addAll(optionDetails);
   return out('DHCPv6', s, dst, 'DHCPv6 ${d['messageType']}', d, sp, dp);
 }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show ContinuousRectangleBorder;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'ethergallop_ble_client.dart';
@@ -346,9 +347,8 @@ class RouteProbePageState extends State<RouteProbePage> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                CNButton(
+                _RouteActionButton(
                   label: _mtrRunning ? 'Stop MTR' : 'Start MTR',
-                  config: const CNButtonConfig(style: CNButtonStyle.filled),
                   onPressed: _mtrRunning
                       ? () => unawaited(_stopMtr())
                       : canStart && selectedHost != null
@@ -395,13 +395,12 @@ class RouteProbePageState extends State<RouteProbePage> {
                       ),
                 ),
                 const SizedBox(height: 12),
-                CNButton(
+                _RouteActionButton(
                   label: _pingRunning
                       ? _stopPingAfterResult
                             ? 'Stopping after current ping'
                             : 'Stop ping'
                       : 'Start continuous ping',
-                  config: const CNButtonConfig(style: CNButtonStyle.filled),
                   onPressed: _pingRunning
                       ? _stopPing
                       : canStart && selectedHost != null
@@ -431,6 +430,7 @@ class RouteProbePageState extends State<RouteProbePage> {
       labels: const ['Gateway', '1.1.1.1', 'google.com', 'Custom'],
       selectedIndex: _destination.index,
       height: 52,
+      color: CupertinoColors.systemBlue,
       enabled: enabled,
       onValueChanged: (index) =>
           setState(() => _destination = _Destination.values[index]),
@@ -568,6 +568,50 @@ class RouteProbePageState extends State<RouteProbePage> {
           style: style,
         ),
       );
+}
+
+class _RouteActionButton extends StatelessWidget {
+  const _RouteActionButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      child: ExcludeSemantics(
+        child: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minSize: 48,
+          onPressed: onPressed,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            decoration: ShapeDecoration(
+              color: CupertinoColors.systemBlue
+                  .resolveFrom(context)
+                  .withValues(alpha: enabled ? 1 : 0.45),
+              shape: ContinuousRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: CupertinoColors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _ProbePanel extends StatelessWidget {

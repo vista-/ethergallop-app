@@ -12,6 +12,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 void main() {
+  testWidgets('expandable panel title margin toggles without moving title', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+
+    final title = find.text('Connectivity');
+    expect(find.text('IPv4'), findsNothing);
+    final titleTop = tester.getTopLeft(title).dy;
+    final titleCenterX = tester.getCenter(title).dx;
+    await tester.tapAt(Offset(titleCenterX, titleTop - 8));
+    await tester.pumpAndSettle();
+
+    expect(find.text('IPv4'), findsOneWidget);
+    expect(tester.getTopLeft(title).dy, titleTop);
+
+    final chevron = find.byIcon(CupertinoIcons.chevron_up).first;
+    await tester.tapAt(tester.getCenter(chevron));
+    await tester.pumpAndSettle();
+    expect(find.text('IPv4'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
   testWidgets('capture displays packets, decoded details, and stops on pause', (
     tester,
   ) async {
@@ -359,6 +386,130 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('DHCP option details are shown beneath Options', (tester) async {
+    final dhcp = List<int>.filled(14 + 20 + 8 + 240 + 7, 0);
+    dhcp[12] = 0x08;
+    dhcp[13] = 0x00;
+    dhcp[14] = 0x45;
+    final ipLength = dhcp.length - 14;
+    dhcp[16] = ipLength >> 8;
+    dhcp[17] = ipLength & 0xff;
+    dhcp[23] = 17;
+    dhcp[26] = 192;
+    dhcp[29] = 1;
+    dhcp[30] = 198;
+    dhcp[33] = 2;
+    dhcp[34] = 0;
+    dhcp[35] = 68;
+    dhcp[36] = 0;
+    dhcp[37] = 67;
+    final udpLength = dhcp.length - 14 - 20;
+    dhcp[38] = udpLength >> 8;
+    dhcp[39] = udpLength & 0xff;
+    dhcp[42] = 1;
+    dhcp[44] = 6;
+    dhcp[42 + 236] = 0x63;
+    dhcp[42 + 237] = 0x82;
+    dhcp[42 + 238] = 0x53;
+    dhcp[42 + 239] = 0x63;
+    dhcp.setRange(42 + 240, dhcp.length, [1, 4, 255, 255, 255, 0, 255]);
+    final client = _captureFixtureClient(packetCount: 1);
+    client.captureRecordsValue = [
+      CaptureRecord(
+        sequence: 1,
+        timestampUs: 1000,
+        originalLength: dhcp.length,
+        direction: 0,
+        truncated: false,
+        bytes: Uint8List.fromList(dhcp),
+      ),
+    ];
+    await _mountCaptureTab(tester, client);
+    await tester.tap(find.byKey(const ValueKey('capture-packet-1')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('255.255.255.0'),
+      180,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('capture-detail-scroll')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+
+    expect(find.text('Options'), findsOneWidget);
+    expect(find.text('Subnet Mask (0x01)'), findsNWidgets(2));
+    expect(find.text('255.255.255.0'), findsOneWidget);
+    expect(
+      tester.getRect(find.text('Subnet Mask (0x01)').last).left,
+      greaterThan(tester.getRect(find.text('Options')).left),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('LLDP TLV value appears beside an indented label', (
+    tester,
+  ) async {
+    final frame = Uint8List.fromList([
+      ...List<int>.filled(12, 0),
+      0x88,
+      0xcc,
+      0x0a,
+      3,
+      111,
+      110,
+      101,
+      0xfe,
+      6,
+      0,
+      0x80,
+      0xc2,
+      1,
+      0,
+      100,
+      0,
+      0,
+    ]);
+    final client = _captureFixtureClient(packetCount: 1);
+    client.captureRecordsValue = [
+      CaptureRecord(
+        sequence: 1,
+        timestampUs: 1000,
+        originalLength: frame.length,
+        direction: 0,
+        truncated: false,
+        bytes: frame,
+      ),
+    ];
+    await _mountCaptureTab(tester, client);
+    await tester.tap(find.byKey(const ValueKey('capture-packet-1')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('System Name (0x05)'),
+      180,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('capture-detail-scroll')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('System Name (0x05)'), findsOneWidget);
+    expect(find.text('one'), findsNWidgets(2));
+    expect(
+      tester.getRect(find.text('System Name (0x05)')).left,
+      greaterThan(tester.getRect(find.text('System Name')).left),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Port VLAN ID (native/PVID) (0x7f)'),
+      180,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('capture-detail-scroll')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('Port VLAN ID (native/PVID) (0x7f)'), findsOneWidget);
+    expect(find.text('100'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'capture tags show protocol, VLAN stack, truncation, and direction',
     (tester) async {
@@ -614,6 +765,10 @@ void main() {
         },
       );
     await tester.pumpWidget(MyApp(client: client));
+    final dashboardScroll = tester.widget<SingleChildScrollView>(
+      find.byType(SingleChildScrollView).first,
+    );
+    expect(dashboardScroll.padding, const EdgeInsets.fromLTRB(20, 20, 20, 100));
     await tester.ensureVisible(find.text('LLDP neighbor'));
     await tester.tap(find.text('LLDP neighbor'));
     await tester.pumpAndSettle();
@@ -652,6 +807,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('panel first row stays aligned when expanded', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+
+    for (final panel in [
+      (title: 'Connectivity', firstRow: 'Link'),
+      (title: 'IP diagnostics', firstRow: 'No diagnostics report yet.'),
+      (title: 'LLDP neighbor', firstRow: 'No LLDP neighbor detected.'),
+    ]) {
+      final title = find.text(panel.title);
+      final row = find.text(panel.firstRow);
+      await tester.ensureVisible(title);
+      final collapsedOffset =
+          tester.getTopLeft(row).dy - tester.getTopLeft(title).dy;
+
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      final expandedOffset =
+          tester.getTopLeft(row).dy - tester.getTopLeft(title).dy;
+      expect(expandedOffset, collapsedOffset, reason: panel.title);
+
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('expanding Connectivity keeps its title in place', (
     tester,
   ) async {
@@ -667,6 +851,46 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.getTopLeft(title).dy, titleTopBefore);
+  });
+
+  testWidgets('expanding Connectivity does not grow its header bounds', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+
+    final title = find.text('Connectivity');
+    final headerButton = find.ancestor(
+      of: title,
+      matching: find.byType(CupertinoButton),
+    );
+    Finder chevron(IconData icon) =>
+        find.descendant(of: headerButton, matching: find.byIcon(icon));
+    final collapsedHeight = tester.getRect(headerButton).height;
+    expect(chevron(CupertinoIcons.chevron_down), findsOneWidget);
+
+    for (var iteration = 0; iteration < 3; iteration++) {
+      await tester.tap(chevron(CupertinoIcons.chevron_down));
+      await tester.pumpAndSettle();
+      expect(find.text('IPv4'), findsOneWidget);
+      expect(chevron(CupertinoIcons.chevron_up), findsOneWidget);
+      expect(
+        tester.getRect(headerButton).height,
+        lessThanOrEqualTo(collapsedHeight),
+      );
+
+      await tester.tap(chevron(CupertinoIcons.chevron_up));
+      await tester.pumpAndSettle();
+      expect(find.text('IPv4'), findsNothing);
+      expect(chevron(CupertinoIcons.chevron_down), findsOneWidget);
+      expect(
+        tester.getRect(headerButton).height,
+        lessThanOrEqualTo(collapsedHeight),
+      );
+    }
   });
 
   testWidgets(
@@ -1093,9 +1317,17 @@ void main() {
     final tabBar = tester.widget<CNTabBar>(find.byType(CNTabBar));
     expect(tabBar.split, isTrue);
     expect(tabBar.rightCount, 1);
-    expect(tabBar.items.last.label, isNull);
-    expect(tabBar.items.last.semanticLabel, 'Share report');
-    expect(tabBar.items.last.onPressed, isNotNull);
+    expect(tabBar.items, hasLength(4));
+    expect(tabBar.items.take(3).map((item) => item.label), [
+      'Status',
+      'Route',
+      'Capture',
+    ]);
+    final shareItem = tabBar.items.last;
+    expect(shareItem.label, isNull);
+    expect(shareItem.semanticLabel, 'Share report');
+    expect(shareItem.icon?.name, 'square.and.arrow.up');
+    expect(find.text('Share'), findsNothing);
     await tester.tap(shareButton);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(CupertinoTextField).last, 'Field test');
@@ -1124,6 +1356,43 @@ void main() {
     await tester.tap(shareButton);
     await tester.pumpAndSettle();
     expect(find.text('Share as PCAP'), findsOneWidget);
+  });
+
+  testWidgets('share sheet leaves Route controls mounted after dismissal', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(444, 900);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewPadding);
+    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+
+    final bar = tester.getRect(find.byType(CNTabBar));
+    expect(bar.left, 21);
+    expect(bar.right, 423);
+    expect(bar.bottom, 900);
+    final tabBar = tester.widget<CNTabBar>(find.byType(CNTabBar));
+    expect(tabBar.iconSize, 18);
+    expect(tabBar.labelFontSize, 10);
+    expect(tabBar.split, isTrue);
+    expect(tabBar.rightCount, 1);
+
+    await tester.tap(find.text('Route'));
+    await tester.pumpAndSettle();
+    expect(find.text('Start MTR'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Share report'));
+    await tester.pumpAndSettle();
+    expect(find.text('Share report'), findsOneWidget);
+    expect(find.text('Start MTR'), findsOneWidget);
+    expect(find.text('Start continuous ping'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Start MTR'), findsOneWidget);
+    expect(find.text('Start continuous ping'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

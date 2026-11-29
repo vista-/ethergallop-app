@@ -807,14 +807,17 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
                       widget.record.truncated ? 'Yes' : 'No',
                     ),
                     _detail(context, 'Summary', widget.decoded.summary),
-                    ...widget.decoded.details.entries.map(
-                      (entry) => _detail(
+                    ...widget.decoded.details.entries.map((entry) {
+                      final tlv = RegExp(r'^tlv\.\d+\.(.+)$')
+                          .firstMatch(entry.key);
+                      return _detail(
                         context,
-                        _detailFieldName(entry.key),
+                        tlv?.group(1) ?? _detailFieldName(entry.key),
                         entry.value,
                         mono: true,
-                      ),
-                    ),
+                        indent: tlv != null,
+                      );
+                    }),
                     const SizedBox(height: 10),
                     LayoutBuilder(
                       builder: (context, constraints) {
@@ -878,8 +881,9 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
     String key,
     String value, {
     bool mono = false,
+    bool indent = false,
   }) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
+    padding: EdgeInsets.only(top: 3, bottom: 3, left: indent ? 14 : 0),
     child: DecoratedBox(
       decoration: BoxDecoration(
         color: CupertinoColors.systemBackground.resolveFrom(context),
@@ -891,7 +895,7 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 124,
+              width: indent ? 110 : 124,
               child: Text(
                 key,
                 style: TextStyle(

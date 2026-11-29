@@ -124,6 +124,26 @@ Uint8List ipv6UdpFrame(int sourcePort, int destinationPort, List<int> payload) {
   ]);
 }
 
+Uint8List dhcp4Frame(List<int> options) => ipv4UdpFrame(68, 67, [
+  ...List<int>.filled(236, 0),
+  0x63,
+  0x82,
+  0x53,
+  0x63,
+  ...options,
+]);
+
+CaptureDecodedPacket decodeFrame(Uint8List frame) => decodeCapturePacket(
+  CaptureRecord(
+    sequence: 1,
+    timestampUs: 0,
+    originalLength: frame.length,
+    direction: 0,
+    truncated: false,
+    bytes: frame,
+  ),
+);
+
 void main() {
   test('status validates exact length, version, and active value', () {
     final bytes = Uint8List(32)
@@ -310,7 +330,108 @@ void main() {
 
     expect(
       decodeCapturePacket(records.single).details['messageType'],
-      'Discover (1, 0x01)',
+      'Discover (0x01)',
+    );
+  });
+
+  test('decodes DHCPv4 option detail rows, duplicates, unknown, malformed and truncation', () {
+    final packet = decodeFrame(
+      dhcp4Frame([
+        1,
+        4,
+        255,
+        255,
+        255,
+        0,
+        51,
+        4,
+        0,
+        0,
+        0,
+        60,
+        1,
+        4,
+        255,
+        255,
+        255,
+        128,
+        200,
+        2,
+        0xab,
+        0xcd,
+        6,
+        3,
+        1,
+        2,
+        3,
+        255,
+      ]),
+    );
+    expect(packet.details['tlv.0.Subnet Mask (0x01)'], '255.255.255.0');
+    expect(packet.details['tlv.1.Lease Time (0x33)'], '60 seconds');
+    expect(packet.details['tlv.2.Subnet Mask (0x01)'], '255.255.255.128');
+    expect(packet.details['tlv.3.Option 200 (0xc8)'], 'ab cd');
+    expect(
+      packet.details['tlv.4.DNS Servers (0x06)'],
+      '01 02 03 (malformed length 3)',
+    );
+    expect(packet.details['options'], contains('Subnet Mask (0x01)'));
+
+    final truncated = decodeFrame(dhcp4Frame([1, 4, 255, 255]));
+    expect(truncated.details['options'], contains('value truncated'));
+    expect(truncated.details.keys.where((k) => k.startsWith('tlv.')), isEmpty);
+  });
+
+  test('decodes DHCPv6 option details and leaves incomplete options without values', () {
+    final options = <int>[
+      0,
+      7,
+      0,
+      1,
+      5,
+      0,
+      8,
+      0,
+      2,
+      0,
+      42,
+      0,
+      23,
+      0,
+      16,
+      ...List<int>.filled(15, 0),
+      1,
+      0,
+      14,
+      0,
+      0,
+      0,
+      99,
+      0,
+      2,
+      0xaa,
+      0xbb,
+    ];
+    final frame = ipv6UdpFrame(546, 547, [1, 0, 0, 1, ...options]);
+    final packet = decodeFrame(frame);
+    expect(packet.details['tlv.0.Preference (0x0007)'], '5');
+    expect(packet.details['tlv.1.Elapsed Time (0x0008)'], '42');
+    expect(packet.details['tlv.2.DNS Servers (0x0017)'], '0:0:0:0:0:0:0:1');
+    expect(packet.details['tlv.3.Rapid Commit (0x000e)'], 'Enabled');
+    expect(packet.details['tlv.4.Option 99 (0x0063)'], 'aa bb');
+
+    final incomplete = decodeFrame(
+      ipv6UdpFrame(546, 547, [1, 0, 0, 1, 0, 7, 0, 2, 5]),
+    );
+    expect(incomplete.details['options'], contains('value truncated'));
+    expect(incomplete.details.keys.where((k) => k.startsWith('tlv.')), isEmpty);
+
+    final malformedElapsed = decodeFrame(
+      ipv6UdpFrame(546, 547, [1, 0, 0, 1, 0, 8, 0, 1, 42]),
+    );
+    expect(
+      malformedElapsed.details['tlv.0.Elapsed Time (0x0008)'],
+      contains('malformed length'),
     );
   });
 
@@ -783,7 +904,7 @@ void main() {
     );
     expect(decoded.protocol, 'DHCPv6');
     expect(decoded.summary, contains('Reply'));
-    expect(decoded.details['statusCode'], 'Success (0, 0x0000)');
+    expect(decoded.details['statusCode'], 'Success (0x0000)');
     expect(decoded.details['options'], 'Status Code (0x000d)');
 
     final short = ipv6UdpFrame(547, 546, [7, 0, 0, 1, 0, 13, 0, 4, 0]);
@@ -1268,6 +1389,166 @@ void main() {
     );
     expect(malformedNetworkId.protocol, 'LLDP');
     expect(malformedNetworkId.summary, contains('incomplete'));
+  });
+
+  test('LLDP shows decoded, duplicate, and unknown TLV values', () {
+    final packet = decodeFrame(
+      Uint8List.fromList([
+        ...List<int>.filled(12, 0),
+        0x88,
+        0xcc,
+        0x0a,
+        3,
+        111,
+        110,
+        101,
+        0x0a,
+        3,
+        116,
+        119,
+        111,
+        0x12,
+        2,
+        0xaa,
+        0xbb,
+        0,
+        0,
+      ]),
+    );
+    expect(packet.protocol, 'LLDP');
+    expect(packet.details['tlv.0.System Name (0x05)'], 'one');
+    expect(packet.details['tlv.1.System Name (0x05)'], 'two');
+    expect(packet.details['tlv.2.Unknown (0x09)'], 'Raw aa bb');
+  });
+
+  test('LLDP decodes VLAN, aggregation, and MED PoE organization TLVs', () {
+    List<int> tlv(List<int> value) => [
+      0xfe | (value.length >> 8),
+      value.length & 255,
+      ...value,
+    ];
+    const dot1 = [0, 0x80, 0xc2];
+    const dot3 = [0, 0x12, 0x0f];
+    const med = [0, 0x12, 0xbb];
+    final packet = decodeFrame(
+      Uint8List.fromList([
+        ...List<int>.filled(12, 0),
+        0x88,
+        0xcc,
+        ...tlv([...dot1, 1, 0, 100]),
+        ...tlv([...dot1, 3, 0, 100, 4, 84, 101, 115, 116]),
+        ...tlv([...dot1, 6, 0, 200]),
+        ...tlv([...dot1, 7, 3, 0, 0, 0, 42]),
+        ...tlv([...dot3, 3, 1, 0, 0, 0, 9]),
+        ...tlv([...med, 4, 0x71, 0, 129]),
+        0,
+        0,
+      ]),
+    );
+
+    expect(packet.details['tlv.0.Port VLAN ID (native/PVID) (0x7f)'], '100');
+    expect(packet.details['tlv.1.VLAN Name (0x7f)'], 'VID 100: Test');
+    expect(packet.details['tlv.2.Management VID (0x7f)'], '200');
+    expect(
+      packet.details['tlv.3.Link Aggregation (0x7f)'],
+      'Capable: yes, active: yes, aggregated port ID: 42',
+    );
+    expect(
+      packet.details['tlv.4.Link Aggregation (0x7f)'],
+      'Capable: yes, active: no, aggregated port ID: 9',
+    );
+    expect(
+      packet.details['tlv.5.LLDP-MED Power via MDI (0x7f)'],
+      'PD, source: PSE and local, priority: critical, power: 12.9 W',
+    );
+  });
+
+  test('LLDP keeps malformed organization TLVs bounded and visible', () {
+    final packet = decodeFrame(
+      Uint8List.fromList([
+        ...List<int>.filled(12, 0),
+        0x88,
+        0xcc,
+        0xfe,
+        8,
+        0,
+        0x80,
+        0xc2,
+        3,
+        0,
+        100,
+        4,
+        65,
+        0xfe,
+        6,
+        0,
+        0x12,
+        0xbb,
+        4,
+        0x71,
+        0,
+        0,
+        0,
+      ]),
+    );
+    expect(
+      packet.details['tlv.0.VLAN Name (0x7f)'],
+      startsWith('Malformed: raw'),
+    );
+    expect(
+      packet.details['tlv.1.LLDP-MED Power via MDI (0x7f)'],
+      startsWith('Malformed: raw'),
+    );
+  });
+
+  test('CDP shows decoded and unknown TLV values', () {
+    final packet = decodeFrame(
+      Uint8List.fromList([
+        ...List<int>.filled(12, 0),
+        0,
+        35,
+        0xaa,
+        0xaa,
+        3,
+        0,
+        0,
+        0x0c,
+        0x20,
+        0,
+        2,
+        60,
+        0,
+        0,
+        0,
+        1,
+        0,
+        7,
+        102,
+        111,
+        111,
+        0,
+        9,
+        0,
+        6,
+        0,
+        100,
+        0,
+        99,
+        0,
+        5,
+        0xab,
+        0,
+        10,
+        0,
+        5,
+        1,
+      ]),
+    );
+    expect(packet.protocol, 'CDP');
+    expect(packet.details['tlv.0.Device ID (0x0001)'], 'foo');
+    expect(packet.details['tlv.1.Native VLAN (0x0009)'], '100');
+    expect(packet.details['tlv.2.Unknown (0x0063)'], 'Raw ab');
+    expect(packet.details['tlv.3.Duplex (0x000a)'], 'Full duplex');
   });
 
   test('noninitial IPv4 fragments do not expose transport ports', () {

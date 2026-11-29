@@ -97,10 +97,14 @@ class _MyAppState extends State<MyApp> {
                 ),
               ),
               Positioned(
-                left: 20,
-                right: 20,
-                bottom: MediaQuery.paddingOf(appContext).bottom + 8,
+                left: 21,
+                right: 21,
+                bottom: 0,
                 child: CNTabBar(
+                  // Keep 14pt of top headroom for the native tab bar.
+                  // height: 82,
+                  iconSize: 18,
+                  labelFontSize: 10,
                   split: true,
                   rightCount: 1,
                   items: [
@@ -117,8 +121,8 @@ class _MyAppState extends State<MyApp> {
                       icon: CNSymbol('list.bullet.rectangle'),
                     ),
                     CNTabBarItem(
-                      semanticLabel: 'Share report',
                       icon: CNSymbol('square.and.arrow.up'),
+                      semanticLabel: 'Share report',
                       onPressed: () => _showShareOptions(appContext),
                     ),
                   ],
@@ -137,7 +141,7 @@ class _MyAppState extends State<MyApp> {
     final activeTab = _tabIndex;
     final tabLabel = ['Status', 'Route', 'Capture'][activeTab];
     final nameController = TextEditingController();
-    final action = await showCupertinoModalPopup<String>(
+    final action = await CNBottomSheet.showModalPopup<String>(
       context: context,
       builder: (context) => CupertinoActionSheet(
         title: const Text('Share report'),
@@ -243,7 +247,7 @@ class _MyAppState extends State<MyApp> {
 
   Rect _shareOrigin(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    return Rect.fromLTWH(size.width - 72, size.height - 80, 60, 52);
+    return Rect.fromLTWH(size.width - 82, size.height - 98, 56, 56);
   }
 
   String _reportTitle(String tab, String requestedName) {
@@ -335,12 +339,7 @@ class _DashboardPageState extends State<DashboardPage> {
             );
 
             return SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                20,
-                20,
-                MediaQuery.paddingOf(context).bottom + 100,
-              ),
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 100),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1080),
@@ -1259,79 +1258,120 @@ class _Panel extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(16),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (title != null && expanded != null) ...[
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                minSize: 0,
-                onPressed: onToggle,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (title != null && expanded != null) ...[
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minSize: 0,
+                    onPressed: onToggle,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (symbol != null) ...[
-                          CNIcon(
-                            symbol: CNSymbol(symbol!),
-                            size: 18,
-                            color: CupertinoColors.secondaryLabel.resolveFrom(
-                              context,
+                        Row(
+                          children: [
+                            if (symbol != null) ...[
+                              CNIcon(
+                                symbol: CNSymbol(symbol!),
+                                size: 18,
+                                color: CupertinoColors.secondaryLabel
+                                    .resolveFrom(context),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Expanded(
+                              child: Text(
+                                title!,
+                                style: colors.textTheme.navTitleTextStyle,
+                                textAlign: TextAlign.left,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        Expanded(
-                          child: Text(
-                            title!,
-                            style: colors.textTheme.navTitleTextStyle,
-                            textAlign: TextAlign.left,
-                          ),
+                            Icon(
+                              expanded!
+                                  ? CupertinoIcons.chevron_up
+                                  : CupertinoIcons.chevron_down,
+                              size: 16,
+                              color: CupertinoColors.secondaryLabel.resolveFrom(
+                                context,
+                              ),
+                            ),
+                          ],
                         ),
-                        Icon(
-                          expanded!
-                              ? CupertinoIcons.chevron_up
-                              : CupertinoIcons.chevron_down,
-                          size: 16,
+                        if (!expanded! && summary != null) ...[
+                          const SizedBox(height: 6),
+                          summary!,
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (expanded!) ...[const SizedBox(height: 6), child],
+                  if (footer != null) ...[const SizedBox(height: 12), footer!],
+                ] else if (title != null) ...[
+                  Row(
+                    children: [
+                      if (symbol != null) ...[
+                        CNIcon(
+                          symbol: CNSymbol(symbol!),
+                          size: 18,
                           color: CupertinoColors.secondaryLabel.resolveFrom(
                             context,
                           ),
                         ),
+                        const SizedBox(width: 8),
                       ],
-                    ),
-                    if (!expanded! && summary != null) ...[
-                      const SizedBox(height: 6),
-                      summary!,
+                      Text(title!, style: colors.textTheme.navTitleTextStyle),
                     ],
-                  ],
-                ),
-              ),
-              if (expanded!) ...[const SizedBox(height: 12), child],
-              if (footer != null) ...[const SizedBox(height: 12), footer!],
-            ] else if (title != null) ...[
-              Row(
-                children: [
-                  if (symbol != null) ...[
-                    CNIcon(
-                      symbol: CNSymbol(symbol!),
-                      size: 18,
-                      color: CupertinoColors.secondaryLabel.resolveFrom(
-                        context,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Text(title!, style: colors.textTheme.navTitleTextStyle),
+                  ),
+                  const SizedBox(height: 12),
                 ],
+                if (expanded == null) child,
+              ],
+            ),
+          ),
+          if (expanded != null && onToggle != null) ...[
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 18,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: onToggle,
+                child: const SizedBox.expand(),
               ),
-              const SizedBox(height: 12),
-            ],
-            if (expanded == null) child,
+            ),
+            Positioned(
+              top: 18,
+              left: 0,
+              width: 18,
+              height: 30,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: onToggle,
+                child: const SizedBox.expand(),
+              ),
+            ),
+            Positioned(
+              top: 18,
+              right: 0,
+              width: 18,
+              height: 30,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: onToggle,
+                child: const SizedBox.expand(),
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

@@ -14,6 +14,9 @@ String _id(List<int> b, int p, int n) =>
     b.skip(p).take(n).map((v) => v.toRadixString(16).padLeft(2, '0')).join(':');
 String _text(List<int> b, int p, int n) =>
     String.fromCharCodes(b.skip(p).take(n).takeWhile((v) => v != 0));
+String _hex(List<int> b) => b.isEmpty
+    ? '(empty)'
+    : b.map((v) => v.toRadixString(16).padLeft(2, '0')).join(' ');
 String _lldpId(
   List<int> b,
   int p,
@@ -57,7 +60,7 @@ String _lldpId(
             .map((v) => v.toRadixString(16).padLeft(2, '0'))
             .join(':')
       : _text(b, p + 1, n - 1);
-  return '$label ($subtype, 0x${subtype.toRadixString(16).padLeft(2, '0')}): $value';
+  return '$label (0x${subtype.toRadixString(16).padLeft(2, '0')}): $value';
 }
 
 const _ospfTypes = <int, String>{
@@ -86,15 +89,14 @@ NetworkPacketDecode decodeOspf(List<int> b, int p, int end) {
   if (end - p < 4) {
     return NetworkPacketDecode('OSPF', 'Incomplete OSPFv$version header', {
       'version':
-          'OSPFv$version ($version, 0x${version.toRadixString(16).padLeft(2, '0')})',
+          'OSPFv$version (0x${version.toRadixString(16).padLeft(2, '0')})',
     });
   }
   final type = b[p + 1], length = _be16(b, p + 2);
   final d = <String, String>{
-    'version':
-        'OSPFv$version ($version, 0x${version.toRadixString(16).padLeft(2, '0')})',
+    'version': 'OSPFv$version (0x${version.toRadixString(16).padLeft(2, '0')})',
     'type':
-        '${_ospfTypes[type] ?? 'Unknown'} ($type, 0x${type.toRadixString(16).padLeft(2, '0')})',
+        '${_ospfTypes[type] ?? 'Unknown'} (0x${type.toRadixString(16).padLeft(2, '0')})',
     'length': '$length',
   };
   if (length < minimum) {
@@ -118,39 +120,143 @@ NetworkPacketDecode decodeOspf(List<int> b, int p, int end) {
 
 NetworkPacketDecode decodeLldp(List<int> b, int p, int end) {
   var q = p;
+  var index = 0;
   final d = <String, String>{};
+  final rows = <String, String>{};
+  const names = {
+    0: 'End of LLDPDU',
+    1: 'Chassis ID',
+    2: 'Port ID',
+    3: 'Time To Live',
+    4: 'Port Description',
+    5: 'System Name',
+    6: 'System Description',
+    7: 'System Capabilities',
+    8: 'Management Address',
+  };
   while (q + 2 <= end) {
     final h = _be16(b, q), type = h >> 9, len = h & 0x1ff;
     q += 2;
     if (q + len > end) {
+      final available = b.sublist(q, end);
+      rows['tlv.$index.${names[type] ?? 'Unknown'} (0x${type.toRadixString(16).padLeft(2, '0')})'] =
+          'Malformed: truncated; raw ${_hex(available)}';
       return NetworkPacketDecode('LLDP', 'LLDP incomplete TLV', {
         ...d,
+        ...rows,
         'tlv': 'Type $type value truncated',
       });
     }
     final value = b.sublist(q, q + len);
+    final org = type == 127 ? _lldpOrganizationTlv(value) : null;
+    final label = org?.$1 ?? names[type] ?? 'Unknown';
+    final key =
+        'tlv.$index.$label (0x${type.toRadixString(16).padLeft(2, '0')})';
     if (type == 0 && len == 0) {
+      rows[key] = 'End of LLDPDU';
       return NetworkPacketDecode(
         'LLDP',
         'LLDP${d['systemName'] == null ? '' : ' ${d['systemName']}'}',
-        d,
+        {...d, ...rows},
       );
     }
     if (type == 1 && len > 1) {
       d['chassisId'] = _lldpId(value, 0, len, value[0], chassis: true);
-    }
-    if (type == 2 && len > 1) {
+      rows[key] = d['chassisId']!;
+    } else if (type == 2 && len > 1) {
       d['portId'] = _lldpId(value, 0, len, value[0], chassis: false);
-    }
-    if (type == 3 && len == 2) {
+      rows[key] = d['portId']!;
+    } else if (type == 3 && len == 2) {
       d['ttl'] = '${_be16(value, 0)} seconds';
-    }
-    if (type == 5) {
+      rows[key] = d['ttl']!;
+    } else if (type == 5) {
       d['systemName'] = _text(value, 0, len);
+      rows[key] = d['systemName']!;
+    } else if (type == 4 || type == 6) {
+      rows[key] = _text(value, 0, len);
+    } else if (type == 7 && len == 4) {
+      rows[key] =
+          'Supported 0x${_be16(value, 0).toRadixString(16).padLeft(4, '0')}, enabled 0x${_be16(value, 2).toRadixString(16).padLeft(4, '0')}';
+    } else if ((type == 1 || type == 2) && len <= 1 || type == 3 && len != 2) {
+      rows[key] = 'Malformed: raw ${_hex(value)}';
+    } else if (type == 7) {
+      rows[key] = 'Malformed: raw ${_hex(value)}';
+    } else if (org != null) {
+      rows[key] = org.$2;
+    } else {
+      rows[key] = 'Raw ${_hex(value)}';
     }
     q += len;
+    index++;
   }
-  return NetworkPacketDecode('LLDP', 'LLDP incomplete TLV header', d);
+  return NetworkPacketDecode('LLDP', 'LLDP incomplete TLV header', {
+    ...d,
+    ...rows,
+  });
+}
+
+(String, String)? _lldpOrganizationTlv(List<int> value) {
+  if (value.length < 4) return null;
+  final ieee8021 = value[0] == 0 && value[1] == 0x80 && value[2] == 0xc2;
+  final ieee8023 = value[0] == 0 && value[1] == 0x12 && value[2] == 0x0f;
+  final med = value[0] == 0 && value[1] == 0x12 && value[2] == 0xbb;
+  final subtype = value[3];
+  final malformed = 'Malformed: raw ${_hex(value)}';
+
+  if (ieee8021 && (subtype == 1 || subtype == 6)) {
+    final label = subtype == 1
+        ? 'Port VLAN ID (native/PVID)'
+        : 'Management VID';
+    return (label, value.length == 6 ? '${_be16(value, 4)}' : malformed);
+  }
+  if (ieee8021 && subtype == 3) {
+    if (value.length < 7 || value[6] != value.length - 7) {
+      return ('VLAN Name', malformed);
+    }
+    return (
+      'VLAN Name',
+      'VID ${_be16(value, 4)}: ${_text(value, 7, value[6])}',
+    );
+  }
+  if (ieee8021 && subtype == 7 || ieee8023 && subtype == 3) {
+    if (value.length != 9) return ('Link Aggregation', malformed);
+    final status = value[4];
+    return (
+      'Link Aggregation',
+      'Capable: ${status & 1 != 0 ? 'yes' : 'no'}, active: ${status & 2 != 0 ? 'yes' : 'no'}, aggregated port ID: ${_be32(value, 5)}',
+    );
+  }
+  if (med && subtype == 4) {
+    if (value.length != 7) return ('LLDP-MED Power via MDI', malformed);
+    final flags = value[4];
+    final type = flags >> 6;
+    final source = (flags >> 4) & 3;
+    final priority = flags & 15;
+    final typeName = switch (type) {
+      0 => 'PSE',
+      1 => 'PD',
+      _ => 'reserved ($type)',
+    };
+    final sourceName = switch (source) {
+      0 => 'unknown',
+      1 => type == 1 ? 'PSE' : 'primary',
+      2 => type == 1 ? 'local' : 'backup',
+      3 => type == 1 ? 'PSE and local' : 'reserved',
+      _ => 'unknown',
+    };
+    final priorityName = switch (priority) {
+      0 => 'unknown',
+      1 => 'critical',
+      2 => 'high',
+      3 => 'low',
+      _ => 'reserved ($priority)',
+    };
+    return (
+      'LLDP-MED Power via MDI',
+      '$typeName, source: $sourceName, priority: $priorityName, power: ${(_be16(value, 5) / 10).toStringAsFixed(1)} W',
+    );
+  }
+  return null;
 }
 
 NetworkPacketDecode decodeCdp(List<int> b, int p, int end) {
@@ -163,14 +269,36 @@ NetworkPacketDecode decodeCdp(List<int> b, int p, int end) {
       'CDP $version (0x${version.toRadixString(16).padLeft(2, '0')})';
   d['ttl'] = '$ttl seconds';
   var q = p + 4;
+  var index = 0;
+  final rows = <String, String>{};
+  const names = {
+    1: 'Device ID',
+    2: 'Addresses',
+    3: 'Port ID',
+    4: 'Capabilities',
+    5: 'Software Version',
+    6: 'Platform',
+    7: 'IP Prefix',
+    8: 'VTP Management Domain',
+    9: 'Native VLAN',
+    10: 'Duplex',
+    11: 'VoIP VLAN Reply',
+  };
   while (q < end) {
     if (end - q < 4) {
-      return NetworkPacketDecode('CDP', 'CDP incomplete TLV header', d);
+      return NetworkPacketDecode('CDP', 'CDP incomplete TLV header', {
+        ...d,
+        ...rows,
+      });
     }
     final type = _be16(b, q), len = _be16(b, q + 2);
     if (len < 4 || q + len > end) {
+      final raw = b.sublist(q + 4 < end ? q + 4 : end, end);
+      rows['tlv.$index.${names[type] ?? 'Unknown'} (0x${type.toRadixString(16).padLeft(4, '0')})'] =
+          'Malformed: truncated; raw ${_hex(raw)}';
       return NetworkPacketDecode('CDP', 'CDP incomplete TLV', {
         ...d,
+        ...rows,
         'tlv': 'Type 0x${type.toRadixString(16)} value truncated',
       });
     }
@@ -184,12 +312,25 @@ NetworkPacketDecode decodeCdp(List<int> b, int p, int end) {
     if (type == 6) {
       d['platform'] = _text(b, value, n);
     }
+    final label = names[type] ?? 'Unknown';
+    final key =
+        'tlv.$index.$label (0x${type.toRadixString(16).padLeft(4, '0')})';
+    rows[key] = switch (type) {
+      1 || 3 || 5 || 6 || 8 => _text(b, value, n),
+      4 when n == 4 => '0x${_be32(b, value).toRadixString(16).padLeft(8, '0')}',
+      9 when n == 2 => '${_be16(b, value)}',
+      10 when n == 1 && b[value] <= 1 =>
+        b[value] == 1 ? 'Full duplex' : 'Half duplex',
+      4 || 9 || 10 => 'Malformed: raw ${_hex(b.sublist(value, value + n))}',
+      _ => 'Raw ${_hex(b.sublist(value, value + n))}',
+    };
     q += len;
+    index++;
   }
   return NetworkPacketDecode(
     'CDP',
     'CDP${d['deviceId'] == null ? '' : ' ${d['deviceId']}'}',
-    d,
+    {...d, ...rows},
   );
 }
 
@@ -237,7 +378,7 @@ NetworkPacketDecode decodeIsis(List<int> b, int p, int end) {
       : 10;
   final d = <String, String>{
     'pduType':
-        '${names[type] ?? 'Unknown'} ($type, 0x${type.toRadixString(16).padLeft(2, '0')})',
+        '${names[type] ?? 'Unknown'} (0x${type.toRadixString(16).padLeft(2, '0')})',
     'headerLength': '$hlen',
     'length': '$pduLength',
   };
@@ -294,10 +435,8 @@ NetworkPacketDecode decodeStp(List<int> b, int p, int end) {
       ? 'Rapid/Multiple Spanning Tree'
       : 'Unknown';
   final d = <String, String>{
-    'version':
-        '$proto ($version, 0x${version.toRadixString(16).padLeft(2, '0')})',
-    'bpduType':
-        '$typeName ($type, 0x${type.toRadixString(16).padLeft(2, '0')})',
+    'version': '$proto (0x${version.toRadixString(16).padLeft(2, '0')})',
+    'bpduType': '$typeName (0x${type.toRadixString(16).padLeft(2, '0')})',
   };
   final valid =
       (version == 0 && (type == 0 || type == 0x80)) ||
