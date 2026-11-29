@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/features/route/route_probe_logic.dart';
 
 /// Owns ping and MTR commands, report matching, and route probe results.

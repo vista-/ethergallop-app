@@ -1,5 +1,5 @@
-import 'package:ethergallop/ethergallop_ble_client.dart';
-import 'package:ethergallop/ethergallop_report.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/features/dashboard/connectivity_progress_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 

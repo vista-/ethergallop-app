@@ -1,5 +1,5 @@
 /// Small bounded decoders for common link and routing control packets.
-import 'ipv6_format.dart';
+import 'package:ethergallop/domain/ipv6_format.dart';
 
 /// Holds a network protocol summary and decoded detail fields.
 class NetworkPacketDecode {

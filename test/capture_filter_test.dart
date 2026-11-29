@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:ethergallop/capture.dart';
-import 'package:ethergallop/capture_filter.dart';
+import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/domain/capture_filter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

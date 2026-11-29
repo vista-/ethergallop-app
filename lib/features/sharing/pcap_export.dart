@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:ethergallop/capture.dart';
+import 'package:ethergallop/domain/capture.dart';
 
 /// Builds a classic microsecond-resolution PCAP containing Ethernet frames.
 ///

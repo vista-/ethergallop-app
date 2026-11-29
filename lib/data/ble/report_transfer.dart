@@ -1,4 +1,4 @@
-import 'ethergallop_report.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
 
 /// Coordinates chunk retries, revision changes, and report assembly.
 class ReportTransfer {

@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ethergallop/capture.dart';
-import 'package:ethergallop/ethergallop_ble_client.dart';
-import 'package:ethergallop/ethergallop_report.dart';
+import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/features/sharing/share_report.dart';
 
 void main() {

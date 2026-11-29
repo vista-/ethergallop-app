@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'capture.dart';
+import 'package:ethergallop/domain/capture.dart';
 
 typedef _Predicate = bool Function(
   CaptureRecord record,

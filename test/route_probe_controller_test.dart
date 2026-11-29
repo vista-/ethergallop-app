@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ethergallop/ethergallop_ble_client.dart';
-import 'package:ethergallop/ethergallop_report.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/features/route/route_probe_controller.dart';
 
 class _Client extends EtherGallopClient {

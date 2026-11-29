@@ -1,4 +1,4 @@
-import 'capture.dart';
+import 'package:ethergallop/domain/capture.dart';
 
 /// Stores capture rows and keeps counters across reassembly resets.
 class CaptureStore {

@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' as material;
 
-import 'package:ethergallop/capture.dart';
-import 'package:ethergallop/ethergallop_ble_client.dart';
-import 'package:ethergallop/ethergallop_report.dart';
+import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/features/dashboard/dashboard_common.dart';
 
 /// Shows tester status and available connection actions.

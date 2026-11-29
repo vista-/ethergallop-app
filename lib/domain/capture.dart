@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 import 'dart:convert';
 
-import 'capture_network_protocols.dart';
-import 'capture_dns.dart';
-import 'ipv6_format.dart';
+import 'package:ethergallop/domain/capture_network_protocols.dart';
+import 'package:ethergallop/domain/capture_dns.dart';
+import 'package:ethergallop/domain/ipv6_format.dart';
 
 const int _u32 = 0xffffffff;
 

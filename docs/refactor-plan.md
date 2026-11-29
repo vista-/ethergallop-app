@@ -42,7 +42,7 @@ The capture parser, filter parser, report transfer, PCAP writer, and share forma
 Keep their wire behavior stable. Do not rewrite them to match a folder pattern.
 The current `EtherGallopClient` interface supports test clients. Keep that test seam.
 
-### Source map
+### Baseline source map
 
 | Source | Current owner | Main tests |
 | --- | --- | --- |
@@ -152,7 +152,7 @@ Do not edit the three pre-existing handover changes.
 | R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets signing. | Application ID set; device and signing work needed |
 | R9a | Move app and dashboard files into owner folders. | Imports resolve. App and dashboard tests pass. | Complete |
 | R9b | Group route, capture, and sharing files by feature. | Imports resolve. Feature tests pass. | Complete |
-| R9c | Group pure protocol files and the BLE adapter by owner. | Dependency direction stays stable. Protocol and BLE tests pass. | Ready after R9b |
+| R9c | Group pure protocol files and the BLE adapter by owner. | Dependency direction stays stable. Protocol and BLE tests pass. | Complete |
 | R9d | Align tests with moved source files and remove unused import shims. | All tests pass. Test names show ownership. | Ready after R9c |
 
 ## Verification for each chunk
@@ -245,3 +245,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Set the Android application ID and namespace to `horse.ip.ethergallop` as the owner specified.
 - 2026-11-29: Moved app composition and dashboard files into owner folders. All 149 tests pass.
 - 2026-11-29: Moved Route, Capture, and sharing files into feature folders. All 149 tests pass.
+- 2026-11-29: Moved protocol files into `lib/domain/` and BLE files into `lib/data/ble/`. All 149 tests pass.

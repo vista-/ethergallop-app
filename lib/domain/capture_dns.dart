@@ -1,7 +1,7 @@
 // Small bounded decoder for RFC 1035 DNS messages and RFC 6762 mDNS traffic.
 import 'dart:convert';
 
-import 'ipv6_format.dart';
+import 'package:ethergallop/domain/ipv6_format.dart';
 
 /// Holds a DNS summary and decoded detail fields.
 class DnsCaptureDecode {

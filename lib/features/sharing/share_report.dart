@@ -1,7 +1,7 @@
-import 'package:ethergallop/capture.dart';
-import 'package:ethergallop/ethergallop_ble_client.dart';
-import 'package:ethergallop/ethergallop_report.dart';
-import 'package:ethergallop/ipv6_format.dart';
+import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
+import 'package:ethergallop/domain/ipv6_format.dart';
 
 /// Renders connection and tester report fields as Markdown.
 ///

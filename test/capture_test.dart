@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ethergallop/capture.dart';
+import 'package:ethergallop/domain/capture.dart';
 
 Uint8List fragment(
   int session,

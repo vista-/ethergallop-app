@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/features/sharing/share_export.dart';
 import 'package:ethergallop/features/sharing/share_report.dart';
 

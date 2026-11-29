@@ -1,5 +1,5 @@
-import 'package:ethergallop/capture.dart';
-import 'package:ethergallop/capture_filter.dart';
+import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/domain/capture_filter.dart';
 
 /// Owns the capture page's filter and paused packet selection.
 class CaptureDisplayController {

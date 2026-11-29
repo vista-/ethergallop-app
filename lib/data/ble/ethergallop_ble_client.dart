@@ -6,11 +6,11 @@ import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:reactive_ble_platform_interface/reactive_ble_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'ble_permission_gate.dart';
-import 'capture.dart';
-import 'capture_store.dart';
-import 'ethergallop_report.dart';
-import 'report_transfer.dart';
+import 'package:ethergallop/data/ble/ble_permission_gate.dart';
+import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/domain/capture_store.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
+import 'package:ethergallop/data/ble/report_transfer.dart';
 
 const _serviceId = '7B9E4D4E-1A6B-4E81-9A6D-454748000001';
 const _reportId = '7B9E4D4E-1A6B-4E81-9A6D-454748000002';

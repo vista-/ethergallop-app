@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:ethergallop/ipv6_format.dart';
+import 'package:ethergallop/domain/ipv6_format.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

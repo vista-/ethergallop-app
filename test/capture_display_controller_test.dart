@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:ethergallop/capture.dart';
+import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/features/capture/capture_display_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 

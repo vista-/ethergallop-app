@@ -2,7 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' as material;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
-import 'package:ethergallop/ipv6_format.dart';
+import 'package:ethergallop/domain/ipv6_format.dart';
 
 /// Returns true when the dashboard runs on Android.
 bool dashboardUsesMaterial(BuildContext context) =>

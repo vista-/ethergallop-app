@@ -1,4 +1,4 @@
-import 'package:ethergallop/capture_dns.dart';
+import 'package:ethergallop/domain/capture_dns.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

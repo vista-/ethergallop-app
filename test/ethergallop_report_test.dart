@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:ethergallop/ethergallop_report.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

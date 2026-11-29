@@ -5,7 +5,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
-import 'package:ethergallop/capture.dart';
+import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/features/sharing/pcap_export.dart';
 
 /// Shares capture records as a PCAP file named from [title].

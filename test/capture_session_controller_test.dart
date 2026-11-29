@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:ethergallop/capture.dart';
+import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/features/capture/capture_session_controller.dart';
-import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

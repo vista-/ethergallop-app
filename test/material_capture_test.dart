@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:ethergallop/features/capture/capture_page.dart';
-import 'package:ethergallop/capture.dart';
-import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_test/flutter_test.dart';
