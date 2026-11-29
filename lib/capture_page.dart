@@ -4,7 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'capture.dart';
-import 'capture_filter.dart';
+import 'capture_display_controller.dart';
 import 'ethergallop_ble_client.dart';
 
 class CapturePage extends StatefulWidget {
@@ -17,14 +17,11 @@ class CapturePage extends StatefulWidget {
 }
 
 class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
-  static const _limit = 2000;
   static final Expando<CaptureDecodedPacket> _decodedCache = Expando();
   final _filterController = TextEditingController();
   final _scrollController = ScrollController();
-  List<CaptureRecord>? _pausedRecords;
+  final _display = CaptureDisplayController();
   bool _scrollRebuildScheduled = false;
-  CaptureFilter? _filter;
-  String? _filterError;
   bool _operation = false;
   bool _backgrounded = false;
 
@@ -49,13 +46,11 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     final atTop =
         _scrollController.offset <=
         _scrollController.position.minScrollExtent + 1;
-    if (atTop && _pausedRecords != null) {
-      _pausedRecords = null;
+    if (atTop && _display.isPaused) {
+      _display.resume();
       _rebuildAfterScroll();
-    } else if (!atTop && _pausedRecords == null) {
-      _pausedRecords = widget.client.captureRecords.reversed
-          .take(_limit)
-          .toList(growable: false);
+    } else if (!atTop && !_display.isPaused) {
+      _display.pause(widget.client.captureRecords);
       _rebuildAfterScroll();
     }
   }
@@ -120,12 +115,8 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   }
 
   void _setFilter(String value) {
-    try {
-      _filter = CaptureFilter.parse(value);
-      setState(() => _filterError = null);
-    } on FormatException catch (error) {
-      setState(() => _filterError = error.message);
-    }
+    _display.setFilter(value);
+    setState(() {});
   }
 
   @override
@@ -139,13 +130,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
         final status = widget.client.captureStatus;
         final active = connected && status?.active == true;
         final records = widget.client.captureRecords;
-        final displayed = (_pausedRecords ?? records.reversed)
-            .take(_limit)
-            .where(
-              (record) =>
-                  _filter == null || _filter!.matches(record, _decoded(record)),
-            )
-            .toList(growable: false);
+        final displayed = _display.displayedRecords(records, _decoded);
 
         return Stack(
           children: [
@@ -251,11 +236,11 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                                   );
                                 },
                               ),
-                              if (_filterError != null)
+                              if (_display.filterError != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 3),
                                   child: Text(
-                                    _filterError!,
+                                    _display.filterError!,
                                     style: const TextStyle(
                                       color: CupertinoColors.systemRed,
                                       fontSize: 12,
@@ -365,7 +350,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                 ],
               ),
             ),
-            if (_pausedRecords != null)
+            if (_display.isPaused)
               Positioned(
                 right: 16,
                 bottom: 105,

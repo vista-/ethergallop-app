@@ -130,7 +130,7 @@ Do not edit the three pre-existing handover changes.
 | R0 | Record review, baseline, boundaries, and open decisions. | Plan names risks and checks. | Complete |
 | R1 | Extract route statistics and CLI report formatting from the widget. | Output stays byte-for-byte compatible. Focused tests pass. | Complete |
 | R2 | Move ping and MTR sequencing into a route controller. | Page holds only input and layout state. Stop and reconnect tests pass. | Complete |
-| R3a | Move capture display filter and paused list into a capture controller. | Filter errors and live resume tests pass. | Ready |
+| R3a | Move capture display filter and paused list into a capture controller. | Filter errors and live resume tests pass. | Complete |
 | R3b | Give an app-owned controller the background stop rule. | Background and in-flight start tests pass. | Ready after R3a |
 | R4a | Extract capture record storage and counters from the BLE client. | Session and record limit tests pass. No GATT behavior changes. | Ready |
 | R4b | Extract report transfer orchestration from the BLE client. | Revision, retry, and reconnect tests pass. | Ready after R4a |
@@ -168,3 +168,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Added capture, report, and export API comments. Reviewed the comments against current behavior.
 - 2026-11-29: Extracted route statistics and CLI formatting. An exact-output test and all 116 tests pass.
 - 2026-11-29: Moved route sequencing into an app-owned controller. Removed the route page `GlobalKey`.
+- 2026-11-29: Moved capture filter and paused list state into a widget-free controller.
