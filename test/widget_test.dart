@@ -6,6 +6,7 @@ import 'package:ethergallop/main.dart';
 import 'package:ethergallop/capture.dart';
 import 'package:ethergallop/capture_page.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +20,9 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
 
     final title = find.text('Connectivity');
     expect(find.text('IPv4'), findsNothing);
@@ -49,7 +52,9 @@ void main() {
     final client = _FakeEtherGallopClient()
       ..captureSupportedValue = true
       .._status = DeviceStatus.connected;
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     await tester.tap(find.text('Capture'));
     await tester.pumpAndSettle();
     expect(find.text('Packet capture'), findsOneWidget);
@@ -121,7 +126,9 @@ void main() {
       .._status = DeviceStatus.connected
       ..captureSupportedValue = true
       ..captureErrorValue = 'Capture status read failed';
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     await tester.tap(find.text('Capture'));
     await tester.pumpAndSettle();
     expect(find.text('Capture status read failed'), findsOneWidget);
@@ -138,7 +145,9 @@ void main() {
         ..captureSupportedValue = true
         .._status = DeviceStatus.connected
         ..captureStartCompleter = Completer<bool>();
-      await tester.pumpWidget(MyApp(client: client));
+      await tester.pumpWidget(
+        MyApp(platform: TargetPlatform.iOS, client: client),
+      );
       await tester.tap(find.text('Capture'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Start capture'));
@@ -828,7 +837,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final client = _FakeEtherGallopClient();
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
 
     expect(find.text('EtherGallop'), findsNothing);
     expect(find.text('Connectivity'), findsOneWidget);
@@ -902,7 +913,9 @@ void main() {
           },
         },
       );
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     await tester.tap(find.text('Connectivity'));
     await tester.pumpAndSettle();
     expect(find.text('Raw DHCP options (2)'), findsOneWidget);
@@ -925,7 +938,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 
-    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
 
     expect(find.text('Connectivity'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -956,7 +971,9 @@ void main() {
           },
         },
       );
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     final dashboardScroll = tester.widget<SingleChildScrollView>(
       find.byType(SingleChildScrollView).first,
     );
@@ -982,7 +999,9 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
 
     expect(find.text('Flush Address'), findsOneWidget);
     await tester.tap(find.text('Connectivity'));
@@ -1004,7 +1023,9 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
 
     for (final panel in [
       (title: 'Connectivity', firstRow: 'Link'),
@@ -1035,7 +1056,9 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
 
     final title = find.text('Connectivity');
     final titleTopBefore = tester.getTopLeft(title).dy;
@@ -1052,7 +1075,9 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
 
     final title = find.text('Connectivity');
     final headerButton = find.ancestor(
@@ -1098,7 +1123,9 @@ void main() {
           revision: 1,
           data: {'linkUp': true, 'ipv4Configured': true},
         );
-      await tester.pumpWidget(MyApp(client: client));
+      await tester.pumpWidget(
+        MyApp(platform: TargetPlatform.iOS, client: client),
+      );
 
       Finder buttonClip(String label) => find
           .ancestor(of: find.text(label), matching: find.byType(ClipPath))
@@ -1145,7 +1172,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final client = _FakeEtherGallopClient().._status = DeviceStatus.connected;
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
 
     final connectivityTop = tester.getTopLeft(find.text('Connectivity')).dy;
     final diagnosticsTop = tester.getTopLeft(find.text('IP diagnostics')).dy;
@@ -1167,7 +1196,9 @@ void main() {
         revision: 1,
         data: {'linkUp': true, 'ipv4Configured': true},
       );
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     final flushButton = tester.widget<CupertinoButton>(
       find.ancestor(
         of: find.text('Flush Address'),
@@ -1263,7 +1294,9 @@ void main() {
         revision: 1,
         data: {'linkUp': false, 'ipv4Configured': false},
       );
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     expect(find.text('Updating connectivity'), findsNothing);
     client.publishReport(
       const EtherGallopReport(
@@ -1297,7 +1330,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final client = _FakeEtherGallopClient().._status = DeviceStatus.connected;
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     await tester.tap(find.text('Route'));
     await tester.pumpAndSettle();
 
@@ -1359,7 +1394,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final client = _FakeEtherGallopClient().._status = DeviceStatus.connected;
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     await tester.tap(find.text('Route'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('google.com'));
@@ -1416,7 +1453,9 @@ void main() {
           },
         },
       );
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     await tester.tap(find.text('IP diagnostics'));
     await tester.pumpAndSettle();
     expect(find.text('IPv6 2001:db8::1'), findsOneWidget);
@@ -1471,7 +1510,9 @@ void main() {
         },
       );
 
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
 
     expect(find.text('Loss'), findsOneWidget);
     expect(find.text('50.0%'), findsOneWidget);
@@ -1567,7 +1608,9 @@ void main() {
       },
     );
     client.currentReport = report({'ran': false});
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     expect(find.text('Not run'), findsWidgets);
 
     client.currentReport = report({'ran': true, 'ok': true});
@@ -1602,7 +1645,9 @@ void main() {
       ..currentErrorMessage =
           'Connection to EtherGallop timed out. Keep the tester nearby and powered on, then try again.';
 
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
 
     expect(find.text('Disconnected from EtherGallop'), findsOneWidget);
     expect(
@@ -1622,7 +1667,9 @@ void main() {
       .._status = DeviceStatus.reconnecting
       ..currentDeviceName = 'EtherGallop';
 
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
 
     expect(find.text('Reconnecting to EtherGallop'), findsOneWidget);
     expect(find.text('Will retry automatically.'), findsOneWidget);
@@ -1659,7 +1706,9 @@ void main() {
           'lldp': {'systemName': 'switch-a', 'portDescription': 'Gi1/0/1'},
         },
       );
-    await tester.pumpWidget(MyApp(client: client));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
     final shareButton = find.bySemanticsLabel('Share report');
     expect(shareButton, findsOneWidget);
     final tabBar = tester.widget<CNTabBar>(find.byType(CNTabBar));
@@ -1690,7 +1739,9 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
 
     final shareButton = find.bySemanticsLabel('Share report');
     await tester.tap(shareButton);
@@ -1715,7 +1766,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetViewPadding);
-    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
 
     final bar = tester.getRect(find.byType(CNTabBar));
     expect(bar.left, 21);
@@ -1910,7 +1963,7 @@ Future<void> _mountCaptureTab(
   tester.view.physicalSize = const Size(390, 844);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  await tester.pumpWidget(MyApp(client: client));
+  await tester.pumpWidget(MyApp(platform: TargetPlatform.iOS, client: client));
   await tester.tap(find.text('Capture'));
   await tester.pumpAndSettle();
 }

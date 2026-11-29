@@ -1,0 +1,182 @@
+import 'package:ethergallop/capture.dart';
+import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/ethergallop_report.dart';
+import 'package:ethergallop/main.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('Android shell uses Material navigation for all feature pages', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MyApp(client: _FakeEtherGallopClient(), platform: TargetPlatform.android),
+    );
+
+    expect(find.byType(MaterialApp), findsOneWidget);
+    expect(find.byType(CupertinoApp), findsNothing);
+    expect(find.byType(BottomNavigationBar), findsOneWidget);
+
+    await tester.tap(find.text('Route'));
+    await tester.pumpAndSettle();
+    expect(find.text('Start MTR'), findsOneWidget);
+
+    await tester.tap(find.text('Capture'));
+    await tester.pumpAndSettle();
+    expect(find.text('Packet capture'), findsOneWidget);
+
+    await tester.tap(find.text('Route'));
+    await tester.pumpAndSettle();
+    expect(find.text('Start MTR'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android share sheet copies Markdown with the requested title', (
+    tester,
+  ) async {
+    String? clipboardText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            clipboardText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await tester.pumpWidget(
+      MyApp(client: _FakeEtherGallopClient(), platform: TargetPlatform.android),
+    );
+    await tester.tap(find.byTooltip('Share report'));
+    await tester.pumpAndSettle();
+    expect(find.text('Optional report name'), findsOneWidget);
+    expect(find.text('Share as PCAP'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'Field test');
+    await tester.tap(find.text('Copy as Markdown'));
+    await tester.pumpAndSettle();
+
+    expect(clipboardText, startsWith('# Field test-'));
+    expect(find.text('Markdown copied to clipboard.'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets('Android share sheet offers PCAP on Capture', (tester) async {
+    await tester.pumpWidget(
+      MyApp(client: _FakeEtherGallopClient(), platform: TargetPlatform.android),
+    );
+    await tester.tap(find.text('Capture'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Share report'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Share as PCAP'), findsOneWidget);
+  });
+}
+
+class _FakeEtherGallopClient extends EtherGallopClient {
+  @override
+  DeviceStatus get status => DeviceStatus.disconnected;
+
+  @override
+  BleStatus get bluetoothStatus => BleStatus.ready;
+
+  @override
+  String? get deviceName => null;
+
+  @override
+  List<DeviceCandidate> get devices => const [];
+
+  @override
+  EtherGallopReport? get report => null;
+
+  @override
+  String? get errorMessage => null;
+
+  @override
+  bool get diagnosticsRequested => false;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<void> scan() async {}
+
+  @override
+  Future<void> stopScan() async {}
+
+  @override
+  Future<void> connect(DeviceCandidate device) async {}
+
+  @override
+  Future<void> runDiagnostics() async {}
+
+  @override
+  Future<bool> ping(String host) async => false;
+
+  @override
+  Future<bool> startMtr(String host) async => false;
+
+  @override
+  Future<bool> stopRouteProbe() async => false;
+
+  @override
+  Future<bool> flushAddress() async => false;
+
+  @override
+  Future<bool> setLinkEnabled(bool enabled) async => false;
+
+  @override
+  bool get connectivityActionBusy => false;
+
+  @override
+  bool get captureSupported => false;
+
+  @override
+  bool get captureBusy => false;
+
+  @override
+  CaptureStatus? get captureStatus => null;
+
+  @override
+  List<CaptureRecord> get captureRecords => const [];
+
+  @override
+  int? get captureFirstTimestampUs => null;
+
+  @override
+  String? get captureError => null;
+
+  @override
+  int get captureEvicted => 0;
+
+  @override
+  int get captureDiscardedBatches => 0;
+
+  @override
+  int get captureMalformedBatches => 0;
+
+  @override
+  int get captureBatchGaps => 0;
+
+  @override
+  int get captureRecordGaps => 0;
+
+  @override
+  Future<bool> startCapture() async => false;
+
+  @override
+  Future<bool> stopCapture() async => false;
+
+  @override
+  Future<void> refreshCaptureStatus() async {}
+
+  @override
+  void clearCaptureRecords() {}
+}

@@ -7,7 +7,7 @@ Update the progress table after each working commit.
 Keep each commit small and keep all tests green.
 
 The app is an iOS MVP. The Android project contains a default Flutter shell.
-The Android manifest does not declare Bluetooth permissions.
+The Android manifest declares Bluetooth permissions. Runtime requests still need work.
 The Android package still uses `com.example.ethergallop`.
 Do not claim Android support until a device test confirms BLE and share behavior.
 
@@ -36,6 +36,7 @@ The review does not prove physical BLE behavior or Android behavior.
 | Medium | Route export coupling | `main.dart` reads route report text through a `GlobalKey` on `RouteProbePageState`. | Expose route report state through a feature controller when the route state moves. |
 | Medium | Public documentation | Most public Dart classes and functions lack Dartdoc. Protocol limits and state transitions are hard to find. | Document public contracts and non-obvious state changes during each extraction. |
 | Low | Shared formatting | `main.dart`, `share_report.dart`, and `capture_page.dart` format related fields separately. | Share a formatter only where output must be identical. Keep different display needs separate. |
+| Low | Source layout | `lib/` has 27 Dart files in one folder. `test/` also keeps all tests in one folder. | Group files by feature and owner after Android views work. Move one boundary per commit. |
 
 The capture parser, filter parser, report transfer, PCAP writer, and share formatters already have focused tests.
 Keep their wire behavior stable. Do not rewrite them to match a folder pattern.
@@ -143,11 +144,15 @@ Do not edit the three pre-existing handover changes.
 | R5e | Move shared dashboard widgets into a common view file. | Feature panels use common views without cross-feature imports. | Complete |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Complete |
 | R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Complete after public API audit |
-| R8a | Add a Material app shell on Android. | Platform widget tests pass. iOS shell stays stable. | Ready |
+| R8a | Add a Material app shell on Android. | Platform widget tests pass. iOS shell stays stable. | Complete |
 | R8b | Add Material views for Status, Route, and Capture. | Feature tests pass on Android and iOS. | Ready after R8a |
 | R8c1 | Declare Android Bluetooth permissions. | Manifest parses and matches plugin and Android guidance. | Complete |
 | R8c2 | Add an Android runtime permission request flow. | Permission states work on an Android device. | Ready |
 | R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets app ID and signing. | Device and owner work needed |
+| R9a | Move app and dashboard files into owner folders. | Imports resolve. App and dashboard tests pass. | Ready after R8b |
+| R9b | Group route, capture, and sharing files by feature. | Imports resolve. Feature tests pass. | Ready after R9a |
+| R9c | Group pure protocol files and the BLE adapter by owner. | Dependency direction stays stable. Protocol and BLE tests pass. | Ready after R9b |
+| R9d | Align tests with moved source files and remove unused import shims. | All tests pass. Test names show ownership. | Ready after R9c |
 
 ## Verification for each chunk
 
@@ -169,9 +174,21 @@ Check large text, dark mode, screen reader labels, and narrow screens.
 - Shared feature logic keeps `ChangeNotifier`. State needs do not justify a new package.
 - BLoC is outside this refactor.
 
+## Folder structure decision
+
+The flat source folders make feature ownership hard to see. Current imports mostly follow the target dependency direction.
+Use feature folders first. Add a deeper folder only when it has a clear owner and enough files.
+Keep app composition in `lib/app/`. Group dashboard, route, capture, and sharing files in `lib/features/`.
+Keep pure report and capture code in `lib/domain/`. Keep the BLE adapter in `lib/data/ble/`.
+Place shared view code in `lib/shared/` only when two features use it.
+Move tests with the related source in small steps. Keep broad app tests as integration tests.
+Use import shims only while callers move. Remove each shim when it has no callers.
+Do not split a large source file only because it is large. Split it when one owner or contract is clear.
+Do not mix these file moves with Android view changes.
+
 ## Android delivery checks
 
-The Android project is a Flutter shell. It does not yet declare Bluetooth permissions.
+The Android project is a Flutter shell. Its manifest declares Bluetooth permissions, but the app does not request them yet.
 The application ID uses `com.example.ethergallop`. The release build uses a debug signing key.
 Confirm the application ID and signing owner before a release build.
 The [native control package metadata](https://pub.dev/api/packages/cupertino_native_better/versions/2.14.0) declares iOS and macOS plugins only.
@@ -192,6 +209,8 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 ## Progress log
 
 - 2026-11-29: Recorded the source map and change risks after the baseline review.
+- 2026-11-29: Reviewed source and test folders. Added staged moves by feature and owner.
+- 2026-11-29: Added a Material Android shell and share UI. All 140 tests pass. Feature pages still need Material controls.
 - 2026-11-29: Added capture, report, and export API comments. Reviewed the comments against current behavior.
 - 2026-11-29: Extracted route statistics and CLI formatting. An exact-output test and all 116 tests pass.
 - 2026-11-29: Moved route sequencing into an app-owned controller. Removed the route page `GlobalKey`.

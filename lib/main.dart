@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'ethergallop_ble_client.dart';
@@ -21,10 +23,13 @@ void main() {
 /// Owns the tester client and the app's three feature pages.
 class MyApp extends StatefulWidget {
   /// Creates the app with a supplied client or the Bluetooth client.
-  const MyApp({super.key, this.client});
+  const MyApp({super.key, this.client, this.platform});
 
   /// Optional client used for tests or a supplied tester connection.
   final EtherGallopClient? client;
+
+  /// Optional platform override for tests.
+  final TargetPlatform? platform;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -73,6 +78,13 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
+    if ((widget.platform ?? defaultTargetPlatform) == TargetPlatform.android) {
+      return _buildAndroidApp();
+    }
+    return _buildCupertinoApp();
+  }
+
+  Widget _buildCupertinoApp() {
     return CupertinoApp(
       title: 'EtherGallop',
       navigatorObservers: [CNTabBarRouteObserver()],
@@ -150,6 +162,59 @@ class _MyAppState extends State<MyApp> {
                   currentIndex: _tabIndex,
                   onTap: _selectTab,
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAndroidApp() {
+    return MaterialApp(
+      title: 'EtherGallop',
+      home: Builder(
+        builder: (appContext) => Scaffold(
+          appBar: AppBar(
+            title: const Text('EtherGallop'),
+            actions: [
+              IconButton(
+                tooltip: 'Share report',
+                onPressed: () => _showMaterialShareOptions(appContext),
+                icon: const Icon(Icons.ios_share),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            bottom: false,
+            child: PageView(
+              controller: _pageController,
+              onPageChanged: (index) {
+                if (index != _tabIndex) setState(() => _tabIndex = index);
+              },
+              children: [
+                _KeepAlivePage(child: DashboardPage(client: _client)),
+                _KeepAlivePage(
+                  child: RouteProbePage(controller: _routeController),
+                ),
+                _KeepAlivePage(
+                  child: CapturePage(
+                    client: _client,
+                    sessionController: _captureController,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: _tabIndex,
+            onTap: _selectTab,
+            items: const [
+              BottomNavigationBarItem(icon: Icon(Icons.speed), label: 'Status'),
+              BottomNavigationBarItem(icon: Icon(Icons.route), label: 'Route'),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.list_alt),
+                label: 'Capture',
               ),
             ],
           ),
@@ -240,6 +305,116 @@ class _MyAppState extends State<MyApp> {
             content: Text('$error'),
             actions: [
               CupertinoDialogAction(
+                child: const Text('OK'),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showMaterialShareOptions(BuildContext context) async {
+    final activeTab = _tabIndex;
+    final tabLabel = ['Status', 'Route', 'Capture'][activeTab];
+    var requestedName = '';
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+                  child: Text(
+                    'Share report',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: TextField(
+                    onChanged: (value) => requestedName = value.trim(),
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: 'Optional report name',
+                      hintText: 'Leave blank to use $tabLabel',
+                    ),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.content_copy),
+                  title: const Text('Copy as Markdown'),
+                  onTap: () => Navigator.pop(context, 'markdown'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.picture_as_pdf),
+                  title: const Text('Share as PDF'),
+                  onTap: () => Navigator.pop(context, 'pdf'),
+                ),
+                if (activeTab == 2)
+                  ListTile(
+                    leading: const Icon(Icons.share),
+                    title: const Text('Share as PCAP'),
+                    onTap: () => Navigator.pop(context, 'pcap'),
+                  ),
+                ListTile(
+                  title: const Text('Cancel'),
+                  onTap: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!context.mounted || action == null) return;
+    final title = _shareController.reportTitle(tabLabel, requestedName);
+    final selectedAction = switch (action) {
+      'markdown' => ShareAction.markdown,
+      'pdf' => ShareAction.pdf,
+      'pcap' => ShareAction.pcap,
+      _ => null,
+    };
+    if (selectedAction == null) return;
+    try {
+      final copied = await _shareController.performAction(
+        action: selectedAction,
+        tabIndex: activeTab,
+        title: title,
+        sharePositionOrigin: () => _shareOrigin(context),
+      );
+      if (copied && context.mounted) {
+        showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            content: const Text('Markdown copied to clipboard.'),
+            actions: [
+              TextButton(
+                child: const Text('OK'),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Could not share report'),
+            content: Text('$error'),
+            actions: [
+              TextButton(
                 child: const Text('OK'),
                 onPressed: () => Navigator.pop(context),
               ),
