@@ -1,0 +1,69 @@
+import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/ethergallop_report.dart';
+import 'package:ethergallop/connectivity_progress_controller.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _Client extends EtherGallopClient {
+  DeviceStatus currentStatus = DeviceStatus.connected;
+  EtherGallopReport? reportValue;
+
+  @override
+  DeviceStatus get status => currentStatus;
+
+  @override
+  String? get errorMessage => null;
+
+  @override
+  EtherGallopReport? get report => reportValue;
+
+  void publish(EtherGallopReport? report) {
+    reportValue = report;
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  testWidgets('progress times out and clears when DHCP becomes valid', (
+    tester,
+  ) async {
+    final client = _Client();
+    final controller = ConnectivityProgressController(client);
+    addTearDown(controller.dispose);
+
+    expect(controller.pending, isTrue);
+    await tester.pump(const Duration(seconds: 8));
+    expect(controller.pending, isFalse);
+
+    client.publish(
+      const EtherGallopReport(
+        revision: 1,
+        data: {'linkUp': false, 'ipv4Configured': false},
+      ),
+    );
+    expect(controller.pending, isFalse);
+    client.publish(
+      const EtherGallopReport(
+        revision: 2,
+        data: {'linkUp': true, 'ipv4Configured': false},
+      ),
+    );
+    expect(controller.pending, isTrue);
+
+    client.publish(
+      const EtherGallopReport(
+        revision: 3,
+        data: {
+          'linkUp': true,
+          'ipv4Configured': true,
+          'dhcp': {'valid': true},
+        },
+      ),
+    );
+    expect(controller.pending, isFalse);
+    await tester.pump(const Duration(seconds: 8));
+    expect(controller.pending, isFalse);
+  });
+}

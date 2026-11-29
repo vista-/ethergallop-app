@@ -9,6 +9,7 @@ import 'ethergallop_report.dart';
 import 'capture.dart';
 import 'route_probe_page.dart';
 import 'route_probe_controller.dart';
+import 'connectivity_progress_controller.dart';
 import 'capture_page.dart';
 import 'capture_session_controller.dart';
 import 'share_report.dart';
@@ -315,63 +316,20 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
+  late final ConnectivityProgressController _connectivityProgress;
   bool _connectivityExpanded = false;
   bool _diagnosticsExpanded = false;
   bool _lldpExpanded = false;
-  bool _hasSeenReport = false;
-  bool _connectivityReportPending = false;
-  bool _initialReportProgressStarted = false;
-  bool? _previousLinkUp;
-  Timer? _connectivityReportTimer;
 
-  void _updateConnectivityProgress(EtherGallopReport? report) {
-    final connected = widget.client.status == DeviceStatus.connected;
-    if (!connected || report?.linkUp == false) {
-      _connectivityReportPending = false;
-      _initialReportProgressStarted = false;
-      _connectivityReportTimer?.cancel();
-      _previousLinkUp = report?.linkUp;
-      if (report != null) _hasSeenReport = true;
-      return;
-    }
-    if (report == null) {
-      if (!_initialReportProgressStarted) {
-        _initialReportProgressStarted = true;
-        _connectivityReportPending = true;
-        _connectivityReportTimer?.cancel();
-        _connectivityReportTimer = Timer(const Duration(seconds: 8), () {
-          if (!mounted) return;
-          setState(() => _connectivityReportPending = false);
-        });
-      }
-      return;
-    }
-    if (_initialReportProgressStarted) {
-      _initialReportProgressStarted = false;
-      _connectivityReportPending = false;
-      _connectivityReportTimer?.cancel();
-    }
-    final dhcp = report.section('dhcp');
-    if (dhcp?['valid'] == true) {
-      _connectivityReportPending = false;
-      _connectivityReportTimer?.cancel();
-    } else if (_hasSeenReport &&
-        _previousLinkUp == false &&
-        report.linkUp == true) {
-      _connectivityReportPending = true;
-      _connectivityReportTimer?.cancel();
-      _connectivityReportTimer = Timer(const Duration(seconds: 8), () {
-        if (!mounted) return;
-        setState(() => _connectivityReportPending = false);
-      });
-    }
-    _hasSeenReport = true;
-    _previousLinkUp = report.linkUp;
+  @override
+  void initState() {
+    super.initState();
+    _connectivityProgress = ConnectivityProgressController(widget.client);
   }
 
   @override
   void dispose() {
-    _connectivityReportTimer?.cancel();
+    _connectivityProgress.dispose();
     super.dispose();
   }
 
@@ -382,16 +340,15 @@ class _DashboardPageState extends State<DashboardPage> {
       bottom: false,
 
       child: AnimatedBuilder(
-        animation: widget.client,
+        animation: _connectivityProgress,
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final report = widget.client.report;
-            _updateConnectivityProgress(report);
             final connection = _ConnectionPanel(client: widget.client);
             final ethernet = _EthernetPanel(
               client: widget.client,
               report: report,
-              connectivityReportPending: _connectivityReportPending,
+              connectivityReportPending: _connectivityProgress.pending,
               expanded: _connectivityExpanded,
               onToggle: () => setState(
                 () => _connectivityExpanded = !_connectivityExpanded,

@@ -134,7 +134,7 @@ Do not edit the three pre-existing handover changes.
 | R3b | Give an app-owned controller the background stop rule. | Background and in-flight start tests pass. | Complete |
 | R4a | Extract capture record storage and counters from the BLE client. | Session and record limit tests pass. No GATT behavior changes. | Complete |
 | R4b | Extract report transfer orchestration from the BLE client. | Revision, retry, and reconnect tests pass. | Complete |
-| R5a | Extract dashboard connectivity progress state. | Progress tests pass. The build method has no timer side effects. | Ready |
+| R5a | Extract dashboard connectivity progress state. | Progress tests pass. The build method has no timer side effects. | Complete |
 | R5b | Extract share title and action orchestration. | Share tests pass. App root keeps the sheet and navigation. | Ready after R5a |
 | R5c | Split dashboard widgets into feature files. | Layout tests pass without visible changes. | Ready after R5b |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Ready after R5c |
@@ -176,3 +176,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Documented route controls and guarded wrapped report revisions. All 129 tests pass.
 - 2026-11-29: Added route tests for stale reports, target changes, and repeated MTR rounds.
 - 2026-11-29: Documented capture view purpose and two responsive layout limits.
+- 2026-11-29: Moved connectivity progress and its timeout into a dashboard controller.
