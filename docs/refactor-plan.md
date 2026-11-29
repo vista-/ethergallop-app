@@ -1,0 +1,130 @@
+# App refactor plan
+
+## Purpose and status
+
+This plan records the code review and guides the refactor on the `refactor` branch.
+Update the progress table after each working commit.
+Keep each commit small and keep all tests green.
+
+The app is an iOS MVP. The Android project contains a default Flutter shell.
+The Android manifest does not declare Bluetooth permissions.
+The Android package still uses `com.example.ethergallop`.
+Do not claim Android support until a device test confirms BLE and share behavior.
+
+Baseline on 2026-11-29: 115 tests pass. The editor reports no problems.
+Three handover documents had local changes before this plan started.
+Keep those changes outside refactor commits unless the owner asks otherwise.
+
+## Review method
+
+I read the Dart source, tests, platform settings, and firmware handover documents.
+I checked the public functions, state owners, asynchronous paths, and test cases.
+I ran the full test suite and checked editor diagnostics.
+The review does not prove physical BLE behavior or Android behavior.
+
+## Code review findings
+
+| Priority | Area | Evidence | Required change |
+| --- | --- | --- | --- |
+| High | Route state and view | `route_probe_page.dart` owns commands, report matching, statistics, report text, and widgets. | Move probe state and report formatting into a testable controller. Keep text input and layout in the page. |
+| High | BLE responsibilities | `ethergallop_ble_client.dart` owns scanning, connection recovery, report transfer, commands, and capture storage. | Extract one coherent behavior at a time. Preserve generation checks, retries, and cleanup. |
+| High | Android readiness | `android/app/src/main/AndroidManifest.xml` has no BLE permissions. `android/app/build.gradle.kts` uses a sample application ID. | Decide the Android view policy. Add platform configuration and device tests in a separate delivery phase. |
+| Medium | Dashboard state | `main.dart` updates a timer and progress flags from `build`. It also holds share orchestration and all dashboard panels. | Move progress state into a controller. Move dashboard widgets into feature files without changing the layout. |
+| Medium | Capture state and view | `capture_page.dart` owns lifecycle stop, display filter, paused rows, decoding cache, and widgets. | Move capture presentation state behind a controller. Keep scroll position and text input in the widget. |
+| Medium | Report data | `ethergallop_report.dart` validates the envelope, but `section()` returns dynamic maps. Views repeat key checks. | Add typed accessors only for fields used by several features. Keep raw sections for compatibility. |
+| Medium | Public documentation | Most public Dart classes and functions lack Dartdoc. Protocol limits and state transitions are hard to find. | Document public contracts and non-obvious state changes during each extraction. |
+| Low | Shared formatting | `main.dart`, `share_report.dart`, and `capture_page.dart` format related fields separately. | Share a formatter only where output must be identical. Keep different display needs separate. |
+
+The capture parser, filter parser, report transfer, PCAP writer, and share formatters already have focused tests.
+Keep their wire behavior stable. Do not rewrite them to match a folder pattern.
+The current `EtherGallopClient` interface supports test clients. Keep that test seam.
+
+## Target boundaries
+
+Use one shared Dart feature layer for iOS and Android.
+The feature layer owns report interpretation, probe state, capture state, and export text.
+The BLE adapter owns plugin calls and GATT lifecycle.
+Widgets own layout, input controls, navigation, and scroll position.
+The app root owns client creation and disposal.
+
+Use `ChangeNotifier` unless the owner selects another state library.
+Do not add a package for this refactor without a measured need.
+Create a controller only when a page has state or behavior that needs a non-widget test.
+Keep one source of truth for each state value.
+Pass the existing client interface into controllers.
+
+### Dependency direction
+
+`widgets -> feature controllers -> EtherGallopClient -> BLE plugin`
+
+`widgets -> pure report and capture models`
+
+`feature controllers -> pure report and capture models`
+
+Do not import Flutter widgets into pure models or protocol code.
+Keep BLE plugin types at the client boundary where possible.
+Keep platform layout choices outside the shared feature layer.
+
+## Behavior that must stay stable
+
+- Reconnect to the saved tester when Bluetooth becomes ready.
+- Read a fresh report snapshot after reconnect. Do not use a prior notification as the snapshot.
+- Match chunk frames by revision, index, count, and total length.
+- Keep command writes and report completion separate.
+- Stop capture when the app enters the background. Do not start it automatically later.
+- Keep up to 2,000 capture records and preserve loss counters.
+- Keep the current display filter syntax and its limits.
+- Preserve ping stop behavior while one request is in flight.
+- Preserve the existing iPhone and iPad layout during shared logic work.
+- Keep report Markdown, PDF, and PCAP output compatible with current tests.
+
+## Documentation rule
+
+Use ASD-STE100 style in this plan and in new or changed inline documentation.
+Use short active sentences. Use one term for one concept.
+Keep each sentence at 20 words or fewer when practical.
+Document every public function, class, and controller action that a caller uses.
+For private helpers, document behavior only when code does not show the reason.
+For state machines, record valid states, guards, timeouts, and cleanup rules.
+For complex views, explain layout limits and accessibility rules near the code.
+Do not write comments that repeat a function name or an obvious statement.
+
+## Work chunks
+
+Each chunk ends with a working commit. Run focused tests, all tests, and analyzer checks.
+Update this plan in the same commit as the related code.
+Do not edit the three pre-existing handover changes.
+
+| ID | Work | Acceptance | Status |
+| --- | --- | --- | --- |
+| R0 | Record review, baseline, boundaries, and open decisions. | Plan names risks and checks. | Complete |
+| R1 | Extract route statistics and CLI report formatting from the widget. | Output stays byte-for-byte compatible. Focused tests pass. | Ready |
+| R2 | Move ping and MTR sequencing into a route controller. | Page holds only input and layout state. Stop and reconnect tests pass. | Ready after R1 |
+| R3 | Move capture filter, paused list, and lifecycle rules into a capture controller. | Capture tests cover background, filter errors, and live resume. | Ready after R2 |
+| R4 | Separate BLE report transfer and capture session state from connection orchestration. | Generation and retry tests pass. No GATT behavior changes. | Ready after R3 |
+| R5 | Extract dashboard progress and share orchestration. Split large dashboard widgets. | Layout tests and share output pass. | Ready after R4 |
+| R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Ready after R5 |
+| R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Ongoing with each chunk |
+| R8 | Prepare Android configuration and platform views after owner decisions. | Android BLE and share work on a device. | Decision pending |
+
+## Verification for each chunk
+
+1. Read callers and tests before changing a function.
+2. Add or adjust a focused test for changed logic.
+3. Run focused tests and the full test suite.
+4. Check analyzer errors and formatting.
+5. Review the diff for behavior changes and unrelated edits.
+6. Update this plan and make one atomic commit on `refactor`.
+
+Test real hardware before an Android release.
+Check Bluetooth permission prompts, bonding, long GATT reads, MTU 23, reconnection, and capture start and stop.
+Check PDF and PCAP sharing on both platforms.
+Check large text, dark mode, screen reader labels, and narrow screens.
+
+## Open architecture decisions
+
+1. Should Android use a Material layout or the current Cupertino layout?
+2. Should the app keep `ChangeNotifier` or adopt a named state library?
+
+Shared logic work can proceed while these decisions remain open.
+Record the answers here before platform view work starts.
