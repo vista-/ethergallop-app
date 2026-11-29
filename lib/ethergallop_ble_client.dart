@@ -6,6 +6,7 @@ import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:reactive_ble_platform_interface/reactive_ble_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ble_permission_gate.dart';
 import 'capture.dart';
 import 'capture_store.dart';
 import 'ethergallop_report.dart';
@@ -153,11 +154,16 @@ abstract class EtherGallopClient extends ChangeNotifier {
 
 /// Implements tester operations through Bluetooth GATT characteristics.
 class EtherGallopBleClient extends EtherGallopClient {
-  /// Creates the client with a Bluetooth plugin or the default plugin.
-  EtherGallopBleClient({FlutterReactiveBle? ble})
-    : _ble = ble ?? FlutterReactiveBle();
+  /// Creates the client with supplied Bluetooth and permission adapters.
+  EtherGallopBleClient({
+    FlutterReactiveBle? ble,
+    BlePermissionGate? permissionGate,
+  }) : _ble = ble ?? FlutterReactiveBle(),
+       _permissionGate = permissionGate ?? blePermissionGate;
 
   final FlutterReactiveBle _ble;
+  final BlePermissionGate _permissionGate;
+  bool _autoReconnectPermissionPending = false;
   DeviceStatus _status = DeviceStatus.disconnected;
   BleStatus _bluetoothStatus = BleStatus.unknown;
   String? _deviceName;
@@ -279,6 +285,13 @@ class EtherGallopBleClient extends EtherGallopClient {
           status == BleStatus.unauthorized ||
           status == BleStatus.unsupported) {
         _errorMessage = _bluetoothStatusMessage(status);
+        if (status == BleStatus.unauthorized) {
+          _reconnectTimer?.cancel();
+          _reconnectTimer = null;
+          if (_status == DeviceStatus.reconnecting) {
+            _status = DeviceStatus.disconnected;
+          }
+        }
       }
       notifyListeners();
     }, onError: (Object error) => _setError('Bluetooth status error: $error'));
@@ -297,16 +310,50 @@ class EtherGallopBleClient extends EtherGallopClient {
   String? _lastDeviceId;
 
   Future<void> _tryAutoReconnect() async {
-    if (_status != DeviceStatus.disconnected || _lastDeviceId == null) return;
-    await _connect(
-      _lastDeviceId!,
-      _deviceName ?? 'EtherGallop',
-      reconnecting: true,
-    );
+    if (_autoReconnectPermissionPending ||
+        _status != DeviceStatus.disconnected ||
+        _lastDeviceId == null) {
+      return;
+    }
+    _autoReconnectPermissionPending = true;
+    try {
+      if (!await _ensureConnectPermission()) return;
+      if (_status != DeviceStatus.disconnected || _lastDeviceId == null) return;
+      await _connect(
+        _lastDeviceId!,
+        _deviceName ?? 'EtherGallop',
+        reconnecting: true,
+      );
+    } finally {
+      _autoReconnectPermissionPending = false;
+    }
+  }
+
+  Future<bool> _ensureConnectPermission() async {
+    try {
+      if (await _permissionGate.ensureConnectPermission()) return true;
+    } catch (error) {
+      _setError('Could not check Bluetooth permission: $error');
+      return false;
+    }
+    _setError('Bluetooth access is denied. Allow access and try again.');
+    return false;
+  }
+
+  Future<bool> _ensureScanPermission() async {
+    try {
+      if (await _permissionGate.ensureScanPermission()) return true;
+    } catch (error) {
+      _setError('Could not check Bluetooth permission: $error');
+      return false;
+    }
+    _setError('Bluetooth scan access is denied. Allow access and try again.');
+    return false;
   }
 
   @override
   Future<void> scan() async {
+    if (!await _ensureScanPermission()) return;
     _connectionGeneration++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -382,6 +429,7 @@ class EtherGallopBleClient extends EtherGallopClient {
 
   @override
   Future<void> connect(DeviceCandidate device) async {
+    if (!await _ensureConnectPermission()) return;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _lastDeviceId = device.id;
@@ -503,6 +551,12 @@ class EtherGallopBleClient extends EtherGallopClient {
     if (_activeDeviceId != id || _status == DeviceStatus.scanning) {
       return;
     }
+    if (_bluetoothStatus == BleStatus.unauthorized) {
+      _status = DeviceStatus.disconnected;
+      _errorMessage = _bluetoothStatusMessage(_bluetoothStatus);
+      notifyListeners();
+      return;
+    }
     _status = DeviceStatus.reconnecting;
     _reconnectTimer ??= Timer(const Duration(seconds: 5), () {
       _reconnectTimer = null;
@@ -513,9 +567,19 @@ class EtherGallopBleClient extends EtherGallopClient {
         _scheduleReconnect(id, name);
         return;
       }
-      unawaited(_connect(id, name, reconnecting: true));
+      unawaited(_retryConnection(id, name));
     });
     notifyListeners();
+  }
+
+  Future<void> _retryConnection(String id, String name) async {
+    if (!await _ensureConnectPermission()) {
+      _status = DeviceStatus.disconnected;
+      notifyListeners();
+      return;
+    }
+    if (_activeDeviceId != id || _status != DeviceStatus.reconnecting) return;
+    await _connect(id, name, reconnecting: true);
   }
 
   Future<void> _configureConnection(String id, int generation) async {

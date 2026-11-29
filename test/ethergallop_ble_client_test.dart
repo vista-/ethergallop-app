@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:ethergallop/ble_permission_gate.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
@@ -31,6 +32,67 @@ void main() {
   tearDown(() {
     ReactiveBlePlatform.instance = previousPlatform;
   });
+
+  test('permission denial prevents scan and direct connection', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform);
+    final gate = _FakeBlePermissionGate();
+    final client = EtherGallopBleClient(ble: ble, permissionGate: gate);
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.scan();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    expect(ble.scanCalls, 0);
+    expect(ble.connectCalls, 0);
+    expect(client.status, DeviceStatus.disconnected);
+    expect(client.errorMessage, contains('denied'));
+    expect(gate.scanChecks, 1);
+    expect(gate.connectChecks, 1);
+
+    gate.granted = true;
+    await client.scan();
+    expect(ble.scanCalls, 1);
+    await client.stopScan();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    expect(ble.connectCalls, 1);
+  });
+
+  test(
+    'saved tester reconnect waits for permission and retries on status',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'last_ethergallop_device_id': 'tester',
+      });
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final statuses = StreamController<BleStatus>.broadcast();
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..statusUpdates = statuses.stream;
+      final gate = _FakeBlePermissionGate();
+      final client = EtherGallopBleClient(ble: ble, permissionGate: gate);
+      addTearDown(client.dispose);
+      addTearDown(statuses.close);
+      addTearDown(platform.close);
+
+      await client.initialize();
+      statuses.add(BleStatus.ready);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(ble.connectCalls, 0);
+      expect(client.status, DeviceStatus.disconnected);
+      expect(client.errorMessage, contains('denied'));
+
+      gate.granted = true;
+      statuses.add(BleStatus.ready);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(ble.connectCalls, 1);
+    },
+  );
 
   test(
     'waits for notification setup and restarts from a fresh revision',
@@ -453,6 +515,24 @@ class _FakeReactiveBlePlatform extends ReactiveBlePlatform {
   Future<void> close() => _characteristicValues.close();
 }
 
+class _FakeBlePermissionGate implements BlePermissionGate {
+  bool granted = false;
+  int scanChecks = 0;
+  int connectChecks = 0;
+
+  @override
+  Future<bool> ensureScanPermission() async {
+    scanChecks++;
+    return granted;
+  }
+
+  @override
+  Future<bool> ensureConnectPermission() async {
+    connectChecks++;
+    return granted;
+  }
+}
+
 class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   _FakeFlutterReactiveBle(this.platform);
 
@@ -461,6 +541,8 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   final List<String> commands = [];
   final List<bool> notificationsEnabledAtRead = [];
   var readCount = 0;
+  int scanCalls = 0;
+  int connectCalls = 0;
   int? requestedMtu;
   int captureStatusReads = 0;
   bool shortCaptureStatus = false;
@@ -470,6 +552,7 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   bool failCaptureStop = false;
   String reportJson = _reportJson;
   StreamController<ConnectionStateUpdate>? _connectionController;
+  Stream<BleStatus>? statusUpdates;
 
   void publishReport(int revision, Map<String, Object?> data) {
     platform.emit(
@@ -480,7 +563,17 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   }
 
   @override
-  Stream<BleStatus> get statusStream => const Stream.empty();
+  Stream<BleStatus> get statusStream => statusUpdates ?? const Stream.empty();
+
+  @override
+  Stream<DiscoveredDevice> scanForDevices({
+    required List<Uuid> withServices,
+    ScanMode scanMode = ScanMode.balanced,
+    bool requireLocationServicesEnabled = true,
+  }) {
+    scanCalls++;
+    return const Stream.empty();
+  }
 
   @override
   Stream<ConnectionStateUpdate> get connectedDeviceStream =>
@@ -497,6 +590,7 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
     Map<Uuid, List<Uuid>>? servicesWithCharacteristicsToDiscover,
     Duration? connectionTimeout,
   }) {
+    connectCalls++;
     _connectionController = StreamController<ConnectionStateUpdate>();
     scheduleMicrotask(
       () => _connectionController?.add(
