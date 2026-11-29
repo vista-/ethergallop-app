@@ -170,6 +170,8 @@ Record the answers here before platform view work starts.
 The Android project is a Flutter shell. It does not yet declare Bluetooth permissions.
 The application ID uses `com.example.ethergallop`. The release build uses a debug signing key.
 Confirm the application ID and signing owner before a release build.
+The [native control package metadata](https://pub.dev/api/packages/cupertino_native_better/versions/2.14.0) declares iOS and macOS plugins only.
+Check each control's Dart fallback before the Android view is selected.
 
 1. Select the Android view policy. Keep feature controllers independent of that choice.
 2. Check each native Cupertino control on Android. Replace controls that do not work there.
@@ -208,3 +210,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Moved shared dashboard views and formatters into one common file. All 137 tests pass.
 - 2026-11-29: Documented client state values and capture counters at the public interface.
 - 2026-11-29: Audited the public Dart API. Documented capture and route fields and corrected a transfer contract.
+- 2026-11-29: Checked native control platform metadata. Android needs a fallback review.
