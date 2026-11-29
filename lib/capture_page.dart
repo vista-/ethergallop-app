@@ -8,7 +8,9 @@ import 'capture_display_controller.dart';
 import 'capture_session_controller.dart';
 import 'ethergallop_ble_client.dart';
 
+/// Shows captured packets and display controls for one tester.
 class CapturePage extends StatefulWidget {
+  /// Creates a page with an app-owned session controller when available.
   const CapturePage({super.key, required this.client, this.sessionController});
 
   final EtherGallopClient client;
@@ -864,6 +866,7 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
                     const SizedBox(height: 10),
                     LayoutBuilder(
                       builder: (context, constraints) {
+                        // Stack the byte controls when width or scaled text needs more space.
                         final compact =
                             constraints.maxWidth < 380 ||
                             MediaQuery.textScalerOf(context).scale(14) > 16.8;
@@ -1089,6 +1092,7 @@ class _BytesView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      // Reserve six columns for the offset and spacing. Limit each row to 16 bytes.
       final fontSize = MediaQuery.textScalerOf(context).scale(12);
       final charWidth = fontSize * 0.62;
       final columns = ((constraints.maxWidth - 20) / charWidth).floor();
