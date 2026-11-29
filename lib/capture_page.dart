@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'capture.dart';
 import 'capture_filter.dart';
@@ -132,8 +133,10 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  CupertinoIcons.dot_radiowaves_left_right,
+                                CNIcon(
+                                  symbol: const CNSymbol(
+                                    'list.bullet.rectangle',
+                                  ),
                                   size: 18,
                                   color: CupertinoColors.secondaryLabel
                                       .resolveFrom(context),

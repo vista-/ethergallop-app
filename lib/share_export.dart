@@ -1,0 +1,93 @@
+import 'dart:ui' show Rect;
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:pdf/widgets.dart' as pw;
+import 'package:share_plus/share_plus.dart';
+
+import 'capture.dart';
+import 'pcap_export.dart';
+
+Future<void> sharePcap({
+  required String title,
+  required List<CaptureRecord> records,
+  required Rect sharePositionOrigin,
+}) async {
+  final bytes = buildPcap(records);
+  final safeName = _safeFilename(title);
+  await SharePlus.instance.share(
+    ShareParams(
+      files: [
+        XFile.fromData(
+          bytes,
+          mimeType: 'application/vnd.tcpdump.pcap',
+          name: '$safeName.pcap',
+        ),
+      ],
+      fileNameOverrides: ['$safeName.pcap'],
+      sharePositionOrigin: sharePositionOrigin,
+    ),
+  );
+}
+
+Future<void> sharePdf({
+  required String title,
+  required String body,
+  required Rect sharePositionOrigin,
+}) async {
+  final bytes = await buildPdf(title: title, body: body);
+  final safeName = _safeFilename(title);
+  await SharePlus.instance.share(
+    ShareParams(
+      files: [
+        XFile.fromData(
+          bytes,
+          mimeType: 'application/pdf',
+          name: '$safeName.pdf',
+        ),
+      ],
+      fileNameOverrides: ['$safeName.pdf'],
+      sharePositionOrigin: sharePositionOrigin,
+    ),
+  );
+}
+
+Future<Uint8List> buildPdf({
+  required String title,
+  required String body,
+}) async {
+  final document = pw.Document();
+  final font = pw.Font.ttf(
+    await rootBundle.load('fonts/NotoSansMono-Regular.ttf'),
+  );
+  final lines = _plainText(body).replaceFirst(title, '').trimLeft().split('\n');
+  document.addPage(
+    pw.MultiPage(
+      maxPages: 1000,
+      build: (context) => [
+        pw.Header(
+          level: 0,
+          child: pw.Text(title, style: pw.TextStyle(font: font)),
+        ),
+        for (var start = 0; start < lines.length; start += 20)
+          pw.Text(
+            lines.skip(start).take(20).join('\n'),
+            style: pw.TextStyle(font: font, fontSize: 8),
+            softWrap: true,
+          ),
+      ],
+    ),
+  );
+  return Uint8List.fromList(await document.save());
+}
+
+String _plainText(String text) => text
+    .replaceAll(RegExp(r'^#{1,6}\s*', multiLine: true), '')
+    .replaceAll('**', '')
+    .replaceAll('`', '');
+
+String _safeFilename(String value) => value
+    .replaceAll(RegExp(r'[\\/*?"<>|\x00-\x1f]'), '-')
+    .replaceAll(RegExp(r'\s+'), '-')
+    .replaceAll(RegExp(r'-+'), '-')
+    .replaceAll(RegExp(r'^[-.]+|[-.]+$'), '');

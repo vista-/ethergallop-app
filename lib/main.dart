@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'ethergallop_ble_client.dart';
 import 'ethergallop_report.dart';
 import 'route_probe_page.dart';
 import 'capture_page.dart';
+import 'share_report.dart';
+import 'share_export.dart';
 
 void main() {
   runApp(const MyApp());
@@ -26,6 +29,7 @@ class _MyAppState extends State<MyApp> {
   late final EtherGallopClient _client;
   late final PageController _pageController;
   int _tabIndex = 0;
+  final _routeKey = GlobalKey<RouteProbePageState>();
 
   void _selectTab(int index) {
     if (index == _tabIndex || index < 0 || index > 2) return;
@@ -68,49 +72,197 @@ class _MyAppState extends State<MyApp> {
       ),
       // CupertinoTabScaffold requires a CupertinoTabBar, so CNTabBar is
       // hosted manually while PageView provides native interactive swipes.
-      home: CupertinoPageScaffold(
-        backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
+      home: Builder(
+        builder: (appContext) => CupertinoPageScaffold(
+          backgroundColor: CupertinoColors.systemBackground.resolveFrom(
+            appContext,
+          ),
 
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(
-              child: PageView(
-                controller: _pageController,
-                onPageChanged: (index) {
-                  if (index != _tabIndex) setState(() => _tabIndex = index);
-                },
-                children: [
-                  _KeepAlivePage(child: DashboardPage(client: _client)),
-                  _KeepAlivePage(child: RouteProbePage(client: _client)),
-                  _KeepAlivePage(child: CapturePage(client: _client)),
-                ],
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: (index) {
+                    if (index != _tabIndex) setState(() => _tabIndex = index);
+                  },
+                  children: [
+                    _KeepAlivePage(child: DashboardPage(client: _client)),
+                    _KeepAlivePage(
+                      child: RouteProbePage(key: _routeKey, client: _client),
+                    ),
+                    _KeepAlivePage(child: CapturePage(client: _client)),
+                  ],
+                ),
               ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: CNTabBar(
-                items: [
-                  CNTabBarItem(
-                    label: 'Status',
-                    icon: CNSymbol('antenna.radiowaves.left.and.right'),
-                  ),
-                  CNTabBarItem(label: 'Route', icon: CNSymbol('waveform.path')),
-                  CNTabBarItem(
-                    label: 'Capture',
-                    icon: CNSymbol('dot.radiowaves.left.and.right'),
-                  ),
-                ],
-                currentIndex: _tabIndex,
-                onTap: _selectTab,
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: MediaQuery.paddingOf(appContext).bottom + 8,
+                child: CNTabBar(
+                  split: true,
+                  rightCount: 1,
+                  items: [
+                    CNTabBarItem(
+                      label: 'Status',
+                      icon: CNSymbol('gauge.with.dots.needle.67percent'),
+                    ),
+                    CNTabBarItem(
+                      label: 'Route',
+                      icon: CNSymbol('point.3.connected.trianglepath.dotted'),
+                    ),
+                    CNTabBarItem(
+                      label: 'Capture',
+                      icon: CNSymbol('list.bullet.rectangle'),
+                    ),
+                    CNTabBarItem(
+                      semanticLabel: 'Share report',
+                      icon: CNSymbol('square.and.arrow.up'),
+                      onPressed: () => _showShareOptions(appContext),
+                    ),
+                  ],
+                  currentIndex: _tabIndex,
+                  onTap: _selectTab,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  Future<void> _showShareOptions(BuildContext context) async {
+    final activeTab = _tabIndex;
+    final tabLabel = ['Status', 'Route', 'Capture'][activeTab];
+    final nameController = TextEditingController();
+    final action = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (context) => CupertinoActionSheet(
+        title: const Text('Share report'),
+        message: Column(
+          children: [
+            const Text('Optional report name'),
+            const SizedBox(height: 10),
+            CupertinoTextField(
+              controller: nameController,
+              placeholder: 'Leave blank to use $tabLabel',
+              textCapitalization: TextCapitalization.words,
+              clearButtonMode: OverlayVisibilityMode.editing,
+            ),
+          ],
+        ),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(context, 'markdown'),
+            child: const Text('Copy as Markdown'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(context, 'pdf'),
+            child: const Text('Share as PDF'),
+          ),
+          if (activeTab == 2)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.pop(context, 'pcap'),
+              child: const Text('Share as PCAP'),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+    final requestedName = nameController.text.trim();
+    nameController.dispose();
+    if (!context.mounted || action == null) return;
+    final title = _reportTitle(tabLabel, requestedName);
+    try {
+      if (action == 'pcap') {
+        await sharePcap(
+          title: title,
+          records: _client.captureRecords,
+          sharePositionOrigin: _shareOrigin(context),
+        );
+      } else {
+        final routeText = _routeKey.currentState?.buildCliReport() ?? '';
+        final markdown = switch (activeTab) {
+          0 => statusMarkdown(
+            title: title,
+            report: _client.report,
+            status: _client.status,
+            deviceName: _client.deviceName,
+          ),
+          1 =>
+            '# $title\n\n${routeText.isEmpty ? 'No route probe results.' : '```text\n$routeText\n```'}',
+          _ => captureMarkdown(title: title, records: _client.captureRecords),
+        };
+        if (action == 'markdown') {
+          await Clipboard.setData(ClipboardData(text: markdown));
+          if (context.mounted) {
+            showCupertinoDialog<void>(
+              context: context,
+              builder: (context) => CupertinoAlertDialog(
+                content: const Text('Markdown copied to clipboard.'),
+                actions: [
+                  CupertinoDialogAction(
+                    child: const Text('OK'),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            );
+          }
+        } else {
+          await sharePdf(
+            title: title,
+            body: markdown,
+            sharePositionOrigin: _shareOrigin(context),
+          );
+        }
+      }
+    } catch (error) {
+      if (context.mounted) {
+        showCupertinoDialog<void>(
+          context: context,
+          builder: (context) => CupertinoAlertDialog(
+            title: const Text('Could not share report'),
+            content: Text('$error'),
+            actions: [
+              CupertinoDialogAction(
+                child: const Text('OK'),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+  }
+
+  Rect _shareOrigin(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return Rect.fromLTWH(size.width - 72, size.height - 80, 60, 52);
+  }
+
+  String _reportTitle(String tab, String requestedName) {
+    final report = _client.report;
+    final lldp = report?.section('lldp');
+    final remote = lldp?['systemName'];
+    final port = lldp?['portDescription'] ?? lldp?['portId'];
+    final base = requestedName.isEmpty ? tab : requestedName;
+    final suffix =
+        remote is String &&
+            remote.isNotEmpty &&
+            port is String &&
+            port.isNotEmpty
+        ? '-$remote:$port'
+        : '';
+    final date = DateTime.now();
+    final daytime =
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}-${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}:${date.second.toString().padLeft(2, '0')}';
+    return '$base$suffix-$daytime';
   }
 }
 
@@ -355,7 +507,7 @@ class _EthernetPanel extends StatelessWidget {
 
     return _Panel(
       title: 'Ethernet',
-      icon: CupertinoIcons.dot_radiowaves_left_right,
+      symbol: 'network',
       child: Column(
         children: [
           _DataRow(
@@ -426,7 +578,7 @@ class _DiagnosticsPanel extends StatelessWidget {
     final diagnostics = report?.section('netdiag');
     return _Panel(
       title: 'IP diagnostics',
-      icon: CupertinoIcons.waveform_path,
+      symbol: 'gauge.open.with.lines.needle.67percent.and.arrowtriangle',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -488,7 +640,7 @@ class _LldpPanel extends StatelessWidget {
     final neighbor = report?.section('lldp');
     return _Panel(
       title: 'LLDP neighbor',
-      icon: CupertinoIcons.device_desktop,
+      symbol: 'rectangle.connected.to.line.below',
       child: neighbor == null
           ? const _EmptyDetail(text: 'No LLDP neighbor detected.')
           : Column(
@@ -785,10 +937,10 @@ class _PmtudRow extends StatelessWidget {
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({this.title, this.icon, required this.child});
+  const _Panel({this.title, this.symbol, required this.child});
 
   final String? title;
-  final IconData? icon;
+  final String? symbol;
   final Widget child;
 
   @override
@@ -809,9 +961,9 @@ class _Panel extends StatelessWidget {
             if (title != null) ...[
               Row(
                 children: [
-                  if (icon != null) ...[
-                    Icon(
-                      icon,
+                  if (symbol != null) ...[
+                    CNIcon(
+                      symbol: CNSymbol(symbol!),
                       size: 18,
                       color: CupertinoColors.secondaryLabel.resolveFrom(
                         context,

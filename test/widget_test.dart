@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show Size;
-import 'dart:typed_data';
 
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
@@ -8,6 +6,7 @@ import 'package:ethergallop/main.dart';
 import 'package:ethergallop/capture.dart';
 import 'package:ethergallop/capture_page.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
@@ -67,7 +66,7 @@ void main() {
     expect(captureControl, findsOneWidget);
     expect(tester.widget<CupertinoButton>(captureControl).onPressed, isNotNull);
     expect(find.text('Timestamp'), findsOneWidget);
-    expect(find.text('1 s'), findsOneWidget);
+    expect(find.text('0.001 s'), findsOneWidget);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(captureControl, findsOneWidget);
@@ -830,6 +829,74 @@ void main() {
     expect(find.text('Will retry automatically.'), findsOneWidget);
     expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('share button copies a named Status report with LLDP title', (
+    tester,
+  ) async {
+    String? clipboardText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            clipboardText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': true,
+          'ipv4Configured': false,
+          'lldp': {'systemName': 'switch-a', 'portDescription': 'Gi1/0/1'},
+        },
+      );
+    await tester.pumpWidget(MyApp(client: client));
+    final shareButton = find.bySemanticsLabel('Share report');
+    expect(shareButton, findsOneWidget);
+    final tabBar = tester.widget<CNTabBar>(find.byType(CNTabBar));
+    expect(tabBar.split, isTrue);
+    expect(tabBar.rightCount, 1);
+    expect(tabBar.items.last.label, isNull);
+    expect(tabBar.items.last.semanticLabel, 'Share report');
+    expect(tabBar.items.last.onPressed, isNotNull);
+    await tester.tap(shareButton);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(CupertinoTextField).last, 'Field test');
+    await tester.tap(find.text('Copy as Markdown'));
+    await tester.pumpAndSettle();
+    expect(clipboardText, contains('# Field test-switch-a:Gi1/0/1-'));
+    expect(clipboardText, contains('## LLDP neighbor'));
+  });
+
+  testWidgets('PCAP share action appears only on Capture', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+
+    final shareButton = find.bySemanticsLabel('Share report');
+    await tester.tap(shareButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Share as PCAP'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Capture'));
+    await tester.pumpAndSettle();
+    await tester.tap(shareButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Share as PCAP'), findsOneWidget);
   });
 }
 

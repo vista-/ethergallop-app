@@ -14,16 +14,19 @@ class RouteProbePage extends StatefulWidget {
   final EtherGallopClient client;
 
   @override
-  State<RouteProbePage> createState() => _RouteProbePageState();
+  RouteProbePageState createState() => RouteProbePageState();
 }
 
-class _RouteProbePageState extends State<RouteProbePage> {
+class RouteProbePageState extends State<RouteProbePage> {
   static const _historyLimit = 10;
+  static const _reportPingLimit = 10000;
 
   final _customHostController = TextEditingController();
   final _pingStats = _RoundStats();
   final Map<int, _RoundStats> _mtrStats = {};
   final List<_PingResult> _pingHistory = [];
+  final List<_PingResult> _pingReportHistory = [];
+  bool _pingReportTruncated = false;
 
   _Destination _destination = _Destination.gateway;
   bool _pingRunning = false;
@@ -138,6 +141,11 @@ class _RouteProbePageState extends State<RouteProbePage> {
         rttMs: rtt,
       ),
     );
+    if (_pingReportHistory.length < _reportPingLimit) {
+      _pingReportHistory.add(_pingHistory.first);
+    } else {
+      _pingReportTruncated = true;
+    }
     if (_pingHistory.length > _historyLimit) {
       _pingHistory.removeRange(_historyLimit, _pingHistory.length);
     }
@@ -186,9 +194,64 @@ class _RouteProbePageState extends State<RouteProbePage> {
       _pingHost = host;
       _pingStats.clear();
       _pingHistory.clear();
+      _pingReportHistory.clear();
+      _pingReportTruncated = false;
       _lastPingRevision = widget.client.report?.revision;
     });
     await _sendPing();
+  }
+
+  /// Builds the route-probe portion of the CLI report, without its title.
+  String buildCliReport() {
+    final sections = <String>[];
+    if (_mtrStats.isNotEmpty) {
+      final lines = <String>['MTR to ${_mtrHost ?? 'unknown'}'];
+      lines.add('Hop Host Loss% Snt Last Avg Best Worst StDev');
+      for (final entry
+          in _mtrStats.entries.toList()
+            ..sort((a, b) => a.key.compareTo(b.key))) {
+        final stats = entry.value;
+        lines.add(
+          '${entry.key}. ${stats.responder.isEmpty ? '*' : stats.responder} '
+          '${stats.lossPercent.toStringAsFixed(0)}% ${stats.sent} '
+          '${_formatMs(stats.last)} ${_formatMs(stats.average)} '
+          '${_formatMs(stats.minimum)} ${_formatMs(stats.maximum)} '
+          '${_formatMs(stats.standardDeviation)}',
+        );
+      }
+      sections.add(lines.join('\n'));
+    }
+    if (_pingReportHistory.isNotEmpty) {
+      final lines = <String>['Ping to ${_pingHost ?? 'unknown'}'];
+      for (final result in _pingReportHistory) {
+        final host = result.responder.isEmpty
+            ? (_pingHost ?? 'unknown')
+            : result.responder;
+        lines.add(
+          result.rttMs == null
+              ? 'Request timeout for icmp_seq=${result.number}'
+              : '64 bytes from $host: icmp_seq=${result.number} '
+                    'time=${_formatMs(result.rttMs)} ms',
+        );
+      }
+      lines.add('--- ${_pingHost ?? 'unknown'} ping statistics ---');
+      lines.add(
+        '${_pingStats.sent} packets transmitted, ${_pingStats.received} received, '
+        '${_pingStats.lossPercent.toStringAsFixed(1)}% packet loss',
+      );
+      lines.add(
+        'rtt min/avg/max/mdev = ${_formatMs(_pingStats.minimum)}/'
+        '${_formatMs(_pingStats.average)}/${_formatMs(_pingStats.maximum)}/'
+        '${_formatMs(_pingStats.meanDeviation)} ms',
+      );
+      if (_pingReportTruncated) {
+        lines.add(
+          'Output truncated: first $_reportPingLimit ping results retained.',
+        );
+      }
+      sections.add(lines.join('\n'));
+    }
+    return sections.join('\n\n');
   }
 
   Future<void> _sendPing() async {
@@ -254,7 +317,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
         children: [
           _ProbePanel(
             title: 'MTR',
-            icon: CupertinoIcons.chart_bar,
+            symbol: 'point.3.connected.trianglepath.dotted',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -316,7 +379,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
           const SizedBox(height: 16),
           _ProbePanel(
             title: 'Ping',
-            icon: CupertinoIcons.waveform_path_ecg,
+            symbol: 'arrow.down.left.arrow.up.right.circle',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -510,12 +573,12 @@ class _RouteProbePageState extends State<RouteProbePage> {
 class _ProbePanel extends StatelessWidget {
   const _ProbePanel({
     required this.title,
-    required this.icon,
+    required this.symbol,
     required this.child,
   });
 
   final String title;
-  final IconData icon;
+  final String symbol;
   final Widget child;
 
   @override
@@ -534,8 +597,8 @@ class _ProbePanel extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
-                  icon,
+                CNIcon(
+                  symbol: CNSymbol(symbol),
                   size: 18,
                   color: CupertinoColors.secondaryLabel.resolveFrom(context),
                 ),
@@ -606,6 +669,9 @@ class _RoundStats {
   double? get standardDeviation =>
       received < 2 ? null : math.sqrt(_sumSquaredDifferences / (received - 1));
 
+  double? get meanDeviation =>
+      received == 0 ? null : math.sqrt(_sumSquaredDifferences / received);
+
   void clear() {
     sent = 0;
     received = 0;
@@ -631,7 +697,7 @@ class _RoundStats {
 }
 
 String _formatMs(double? value) =>
-    value == null ? '*' : '${value.toStringAsFixed(1)}';
+    value == null ? '*' : value.toStringAsFixed(1);
 
 String _asString(dynamic value) => value is String ? value : '';
 
