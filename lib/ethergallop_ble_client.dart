@@ -19,6 +19,7 @@ const _captureStatusId = '7B9E4D4E-1A6B-4E81-9A6D-454748000005';
 const _captureStreamId = '7B9E4D4E-1A6B-4E81-9A6D-454748000006';
 const _lastDeviceKey = 'last_ethergallop_device_id';
 
+/// Shows the current connection step for the selected tester.
 enum DeviceStatus {
   disconnected,
   scanning,
@@ -27,7 +28,9 @@ enum DeviceStatus {
   connected,
 }
 
+/// Identifies one tester found during a Bluetooth scan.
 class DeviceCandidate {
+  /// Creates a candidate with the ID that the Bluetooth plugin supplies.
   const DeviceCandidate({
     required this.id,
     required this.name,
@@ -39,6 +42,9 @@ class DeviceCandidate {
   final int rssi;
 }
 
+/// Gives features one interface for tester commands and live state.
+///
+/// Implementations notify listeners when visible state changes.
 abstract class EtherGallopClient extends ChangeNotifier {
   DeviceStatus get status;
   BleStatus get bluetoothStatus;
@@ -48,15 +54,34 @@ abstract class EtherGallopClient extends ChangeNotifier {
   String? get errorMessage;
   bool get diagnosticsRequested;
 
+  /// Starts Bluetooth status monitoring and restores the saved tester.
   Future<void> initialize();
+
+  /// Starts a scan for testers.
   Future<void> scan();
+
+  /// Stops the current scan.
   Future<void> stopScan();
+
+  /// Connects to [device] and saves its ID after a valid connection.
   Future<void> connect(DeviceCandidate device);
+
+  /// Starts network diagnostics on the tester.
   Future<void> runDiagnostics();
+
+  /// Starts one ping request. Returns false when the command cannot start.
   Future<bool> ping(String host);
+
+  /// Starts repeated route probes to [host].
   Future<bool> startMtr(String host);
+
+  /// Stops the current route probe on the tester.
   Future<bool> stopRouteProbe();
+
+  /// Clears the tester's network address.
   Future<bool> flushAddress();
+
+  /// Enables or disables the tester's network link.
   Future<bool> setLinkEnabled(bool enabled);
   bool get connectivityActionBusy;
   bool get captureSupported;
@@ -70,13 +95,23 @@ abstract class EtherGallopClient extends ChangeNotifier {
   int get captureMalformedBatches;
   int get captureBatchGaps;
   int get captureRecordGaps;
+
+  /// Starts a capture session when the tester supports capture.
   Future<bool> startCapture();
+
+  /// Stops the active capture session.
   Future<bool> stopCapture();
+
+  /// Reads the current capture status from the tester.
   Future<void> refreshCaptureStatus();
+
+  /// Removes local records. Loss counters remain until a new capture starts.
   void clearCaptureRecords();
 }
 
+/// Implements tester operations through Bluetooth GATT characteristics.
 class EtherGallopBleClient extends EtherGallopClient {
+  /// Creates the client with a Bluetooth plugin or the default plugin.
   EtherGallopBleClient({FlutterReactiveBle? ble})
     : _ble = ble ?? FlutterReactiveBle();
 

@@ -177,3 +177,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Added route tests for stale reports, target changes, and repeated MTR rounds.
 - 2026-11-29: Documented capture view purpose and two responsive layout limits.
 - 2026-11-29: Moved connectivity progress and its timeout into a dashboard controller.
+- 2026-11-29: Documented the BLE client interface and its command contracts.
