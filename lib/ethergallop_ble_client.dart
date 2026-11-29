@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'capture.dart';
 import 'capture_store.dart';
 import 'ethergallop_report.dart';
+import 'report_transfer.dart';
 
 const _serviceId = '7B9E4D4E-1A6B-4E81-9A6D-454748000001';
 const _reportId = '7B9E4D4E-1A6B-4E81-9A6D-454748000002';
@@ -816,93 +817,26 @@ class EtherGallopBleClient extends EtherGallopClient {
     required int staleRetries,
   }) async {
     try {
-      if (!_reportNotificationsReady) {
-        throw StateError('Report notifications are not enabled.');
-      }
-      var currentDescriptor = descriptor;
-      for (var restart = staleRetries; ; restart++) {
-        final frames = <ReportChunkFrame>[];
-        var restartTransfer = false;
-        for (var index = 0; index < currentDescriptor.chunkCount; index++) {
-          if (generation != _connectionGeneration) return;
-          if (!_reportNotificationsReady) {
-            throw StateError('Report notifications are not enabled.');
-          }
-          if (_sessionReportRevision != currentDescriptor.revision) {
-            if (restart >= 2) {
-              throw StateError('Report changed repeatedly during transfer.');
-            }
-            final latest = await _readLatestReportDescriptor(
-              deviceId: deviceId,
-              generation: generation,
-            );
-            if (generation != _connectionGeneration || latest == null) return;
-            currentDescriptor = latest;
-            restartTransfer = true;
-            break;
-          }
-          var attempt = 0;
-          final frame = await ReportProtocol.requestChunk(
-            frames: _chunkFrames.stream,
-            revision: currentDescriptor.revision,
-            index: index,
-            sendRequest: () async {
-              attempt++;
-              _trace(
-                'report[$generation]: request revision=${currentDescriptor.revision} '
-                'index=$index attempt=$attempt',
-              );
-              await _ble.writeCharacteristicWithResponse(
-                QualifiedCharacteristic(
-                  deviceId: deviceId,
-                  serviceId: _serviceUuid,
-                  characteristicId: _reportControlUuid,
-                ),
-                value: ReportProtocol.chunkRequest(
-                  currentDescriptor.revision,
-                  index,
-                ),
-              );
-              _trace(
-                'report[$generation]: write acknowledged index=$index attempt=$attempt',
-              );
-            },
-            timeout: const Duration(seconds: 8),
-            maxRetries: 2,
-          );
-          if (generation != _connectionGeneration) return;
-          _trace(
-            'report[$generation]: response index=$index '
-            'revision=${frame.revision} stale=${frame.isStale} '
-            'bytes=${frame.payload.length}',
-          );
-          if (frame.isStale || frame.revision != currentDescriptor.revision) {
-            if (restart >= 2) {
-              throw StateError('Report changed repeatedly during transfer.');
-            }
-            final latest = await _readLatestReportDescriptor(
-              deviceId: deviceId,
-              generation: generation,
-            );
-            if (generation != _connectionGeneration || latest == null) return;
-            currentDescriptor = latest;
-            _trace(
-              'report[$generation]: restarting from revision '
-              '${currentDescriptor.revision}',
-            );
-            restartTransfer = true;
-            break;
-          }
-          frames.add(frame);
-        }
-
-        if (restartTransfer) continue;
-        if (generation == _connectionGeneration) {
-          final report = ReportProtocol.assemble(currentDescriptor, frames);
-          _trace('report[$generation]: assembled revision=${report.revision}');
-          _setReport(report);
-        }
-        return;
+      final report = await ReportTransfer.download(
+        descriptor,
+        staleRetries: staleRetries,
+        isCurrent: () => generation == _connectionGeneration,
+        notificationsReady: () => _reportNotificationsReady,
+        sessionRevision: () => _sessionReportRevision,
+        readLatestDescriptor: () => _readLatestReportDescriptor(
+          deviceId: deviceId,
+          generation: generation,
+        ),
+        requestChunk: (revision, index) => _requestReportChunk(
+          revision: revision,
+          index: index,
+          deviceId: deviceId,
+          generation: generation,
+        ),
+        trace: (message) => _trace('report[$generation]: $message'),
+      );
+      if (generation == _connectionGeneration && report != null) {
+        _setReport(report);
       }
     } on TimeoutException catch (error) {
       if (generation == _connectionGeneration) {
@@ -917,6 +851,40 @@ class EtherGallopBleClient extends EtherGallopClient {
         _setError('Could not download the full tester report: $error');
       }
     }
+  }
+
+  Future<ReportChunkFrame> _requestReportChunk({
+    required int revision,
+    required int index,
+    required String deviceId,
+    required int generation,
+  }) {
+    var attempt = 0;
+    return ReportProtocol.requestChunk(
+      frames: _chunkFrames.stream,
+      revision: revision,
+      index: index,
+      sendRequest: () async {
+        attempt++;
+        _trace(
+          'report[$generation]: request revision=$revision '
+          'index=$index attempt=$attempt',
+        );
+        await _ble.writeCharacteristicWithResponse(
+          QualifiedCharacteristic(
+            deviceId: deviceId,
+            serviceId: _serviceUuid,
+            characteristicId: _reportControlUuid,
+          ),
+          value: ReportProtocol.chunkRequest(revision, index),
+        );
+        _trace(
+          'report[$generation]: write acknowledged index=$index attempt=$attempt',
+        );
+      },
+      timeout: const Duration(seconds: 8),
+      maxRetries: 2,
+    );
   }
 
   @override

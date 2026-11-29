@@ -133,7 +133,7 @@ Do not edit the three pre-existing handover changes.
 | R3a | Move capture display filter and paused list into a capture controller. | Filter errors and live resume tests pass. | Complete |
 | R3b | Give an app-owned controller the background stop rule. | Background and in-flight start tests pass. | Complete |
 | R4a | Extract capture record storage and counters from the BLE client. | Session and record limit tests pass. No GATT behavior changes. | Complete |
-| R4b | Extract report transfer orchestration from the BLE client. | Revision, retry, and reconnect tests pass. | Ready after R4a |
+| R4b | Extract report transfer orchestration from the BLE client. | Revision, retry, and reconnect tests pass. | Complete |
 | R5a | Extract dashboard progress state and share orchestration. | Progress and share tests pass. | Ready after R2 |
 | R5b | Split dashboard widgets into feature files. | Layout tests pass without visible changes. | Ready after R5a |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Ready after R5b |
@@ -171,3 +171,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Moved capture filter and paused list state into a widget-free controller.
 - 2026-11-29: Moved capture rows and counters out of the BLE client. All 123 tests pass.
 - 2026-11-29: Made capture lifecycle app-owned. Background and in-flight start tests pass.
+- 2026-11-29: Moved report transfer coordination out of the BLE client. All 128 tests pass.
