@@ -373,13 +373,15 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                   width: 80,
                   child: CNButton(
                     key: const ValueKey('capture-jump-to-live'),
-                    label: ' Live',
+                    label: 'Live',
                     customIcon: CupertinoIcons.chevron_up,
                     onPressed: _jumpToLive,
                     config: const CNButtonConfig(
                       style: CNButtonStyle.glass,
                       minHeight: 44,
-                      customIconSize: 14,
+                      customIconSize: 10,
+                      padding: EdgeInsets.zero,
+                      imagePadding: 6,
                       contentPadding: EdgeInsetsDirectional.symmetric(
                         horizontal: 12,
                         vertical: 8,
@@ -599,6 +601,7 @@ class _CaptureRow extends StatelessWidget {
                     packet.sourceMac,
                     packet.sourceAddress,
                     packet.ipVersion,
+                    rightAligned: true,
                   ),
                 ),
                 const SizedBox(width: 5),
@@ -630,12 +633,16 @@ class _CaptureRow extends StatelessWidget {
     String label,
     String? mac,
     String? address,
-    int? version,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    int? version, {
+    bool rightAligned = false,
+  }) => Column(
+    crossAxisAlignment: rightAligned
+        ? CrossAxisAlignment.end
+        : CrossAxisAlignment.start,
     children: [
       Text(
         label,
+        textAlign: rightAligned ? TextAlign.right : TextAlign.left,
         style: TextStyle(
           color: CupertinoColors.secondaryLabel.resolveFrom(context),
           fontSize: 11,
@@ -644,6 +651,7 @@ class _CaptureRow extends StatelessWidget {
       ),
       Text(
         mac ?? '—',
+        textAlign: rightAligned ? TextAlign.right : TextAlign.left,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -654,6 +662,7 @@ class _CaptureRow extends StatelessWidget {
       ),
       Text(
         version == null ? ' ' : _packetIp(address),
+        textAlign: rightAligned ? TextAlign.right : TextAlign.left,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(

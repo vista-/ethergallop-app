@@ -229,6 +229,25 @@ void main() {
       find.descendant(of: row, matching: find.text('Dst')),
       findsOneWidget,
     );
+    final sourceRight = tester
+        .getTopRight(find.descendant(of: row, matching: find.text('Src')))
+        .dx;
+    expect(
+      tester
+          .getTopRight(
+            find.descendant(of: row, matching: find.text('06:00:00:00:00:01')),
+          )
+          .dx,
+      closeTo(sourceRight, 1),
+    );
+    expect(
+      tester
+          .getTopRight(
+            find.descendant(of: row, matching: find.text('192.0.2.1')),
+          )
+          .dx,
+      closeTo(sourceRight, 1),
+    );
     expect(
       find.descendant(
         of: row,
@@ -691,12 +710,20 @@ void main() {
     await tester.pumpAndSettle();
     final liveButton = find.byKey(const ValueKey('capture-jump-to-live'));
     expect(liveButton, findsOneWidget);
-    expect(tester.widget<CNButton>(liveButton).label, ' Live');
+    expect(tester.widget<CNButton>(liveButton).label, 'Live');
+    expect(tester.getSize(liveButton).width, 80);
+    expect(tester.widget<CNButton>(liveButton).config.imagePadding, 6);
     expect(
       tester.widget<CNButton>(liveButton).customIcon,
       CupertinoIcons.chevron_up,
     );
-    expect(tester.widget<CNButton>(liveButton).config.customIconSize, 14);
+    expect(tester.widget<CNButton>(liveButton).config.customIconSize, 10);
+    final icon = find.descendant(
+      of: liveButton,
+      matching: find.byIcon(CupertinoIcons.chevron_up),
+    );
+    final label = find.descendant(of: liveButton, matching: find.text('Live'));
+    expect(tester.getRect(label).left - tester.getRect(icon).right, 6);
     expect(
       tester.widget<CNButton>(liveButton).config.style,
       CNButtonStyle.glass,
@@ -736,6 +763,7 @@ void main() {
           home: CupertinoPageScaffold(child: CapturePage(client: client)),
         ),
       );
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
 
       final count = find.text('2147483647 received · 1 shown');
       expect(count, findsOneWidget);
@@ -1451,10 +1479,10 @@ void main() {
       const ValueKey('stun-packet-distribution-bar'),
     );
     expect(tester.getSize(summaryLossBar).width, greaterThan(180));
-    final summaryLabel = tester.widget<Text>(find.text('Google DNS+TCP'));
+    final summaryLabel = tester.widget<Text>(find.text('Google DNS + TCP'));
     expect(summaryLabel.maxLines, 1);
     expect(summaryLabel.softWrap, isFalse);
-    expect(tester.getSize(find.text('Google DNS+TCP')).height, lessThan(25));
+    expect(tester.getSize(find.text('Google DNS + TCP')).height, lessThan(25));
     expect(
       tester.widget<Text>(find.text('50.0%')).style!.color,
       CupertinoColors.systemYellow.resolveFrom(
@@ -1462,7 +1490,7 @@ void main() {
       ),
     );
     expect(find.text('Failed'), findsOneWidget);
-    expect(find.text('Google DNS+TCP'), findsOneWidget);
+    expect(find.text('Google DNS + TCP'), findsOneWidget);
     expect(find.text('Google ping'), findsNothing);
     expect(find.text('2.5 ms'), findsOneWidget);
     expect(find.text('25.0 ms'), findsOneWidget);
@@ -1492,11 +1520,11 @@ void main() {
     expect(find.text('RTT range'), findsNWidgets(4));
     expect(find.text('Jitter'), findsNWidgets(4));
     expect(find.text('2/4 received · 50.0% loss'), findsOneWidget);
-    expect(find.text('TCP · Google :80'), findsOneWidget);
-    final tcpLabel = tester.widget<Text>(find.text('TCP · Google :80'));
+    expect(find.text('Google TCP :80'), findsOneWidget);
+    final tcpLabel = tester.widget<Text>(find.text('Google TCP :80'));
     expect(tcpLabel.maxLines, 1);
     expect(tcpLabel.softWrap, isFalse);
-    expect(tester.getSize(find.text('TCP · Google :80')).height, lessThan(25));
+    expect(tester.getSize(find.text('Google TCP :80')).height, lessThan(25));
     final tcpStatus = tester.widget<Text>(find.text('Failed').last);
     expect(
       tcpStatus.style!.color,
@@ -1545,11 +1573,11 @@ void main() {
     client.currentReport = report({'ran': true, 'ok': true});
     client.notifyListeners();
     await tester.pump();
-    expect(find.text('Connected'), findsOneWidget);
+    expect(find.text('Success'), findsOneWidget);
     expect(
-      tester.widget<Text>(find.text('Connected')).style!.color,
+      tester.widget<Text>(find.text('Success')).style!.color,
       CupertinoColors.systemGreen.resolveFrom(
-        tester.element(find.text('Connected')),
+        tester.element(find.text('Success')),
       ),
     );
 
