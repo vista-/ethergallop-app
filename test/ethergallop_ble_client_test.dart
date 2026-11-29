@@ -147,6 +147,50 @@ void main() {
     expect(client.errorMessage, contains('IPv4 address or DNS hostname'));
   });
 
+  test('writes exact connectivity commands through Command', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform);
+    final client = EtherGallopBleClient(ble: ble);
+    final reportReady = Completer<void>();
+    client.addListener(() {
+      if (client.report != null && !reportReady.isCompleted) {
+        reportReady.complete();
+      }
+    });
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await reportReady.future.timeout(const Duration(seconds: 1));
+
+    expect(await client.flushAddress(), isTrue);
+    expect(await client.setLinkEnabled(false), isTrue);
+    expect(await client.setLinkEnabled(true), isTrue);
+    expect(ble.commands, ['dhcp_flush', 'link_set 0', 'link_set 1']);
+    expect(client.connectivityActionBusy, isFalse);
+  });
+
+  test(
+    'connectivity commands fail while disconnected without writing',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform);
+      final client = EtherGallopBleClient(ble: ble);
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      expect(await client.flushAddress(), isFalse);
+      expect(await client.setLinkEnabled(false), isFalse);
+      expect(ble.commands, isEmpty);
+      expect(client.errorMessage, contains('Connect to a tester'));
+    },
+  );
+
   test('subscribes first and preserves fragments before start status confirms session', () async {
     final platform = _FakeReactiveBlePlatform();
     ReactiveBlePlatform.instance = platform;

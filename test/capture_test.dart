@@ -211,6 +211,109 @@ void main() {
     },
   );
 
+  test('accepts captures through 384 bytes and rejects invalid lengths', () {
+    final parser = CaptureReassembler()..reset(sessionId: 9);
+
+    List<CaptureRecord> parseRecord(List<int> body, int batchSequence) =>
+        parser.add(
+          fragment(
+            9,
+            batchSequence,
+            0,
+            body.length,
+            body,
+            first: true,
+            last: true,
+          ),
+        );
+
+    expect(
+      parseRecord(record(1, List<int>.filled(256, 0)), 1).single.capturedLength,
+      256,
+    );
+    expect(
+      parseRecord(record(2, List<int>.filled(384, 0)), 2).single.capturedLength,
+      384,
+    );
+    expect(parseRecord(record(3, List<int>.filled(385, 0)), 3), isEmpty);
+    expect(parser.malformedBatches, 1);
+
+    final tooShortOriginal = record(4, [1], original: 0);
+    expect(parseRecord(tooShortOriginal, 4), isEmpty);
+    final missingBytes = record(5, [1]).sublist(0, 18);
+    expect(parseRecord(missingBytes, 5), isEmpty);
+    expect(parser.malformedBatches, 3);
+  });
+
+  test('reassembles a 402-byte record across small MTU fragments', () {
+    final parser = CaptureReassembler()..reset(sessionId: 10);
+    final body = record(1, List<int>.filled(384, 0x5a));
+    expect(body.length, 402);
+    List<CaptureRecord> result = const [];
+    const chunkSize = 40;
+    for (var offset = 0; offset < body.length; offset += chunkSize) {
+      final end = (offset + chunkSize).clamp(0, body.length);
+      result = parser.add(
+        fragment(
+          10,
+          1,
+          offset,
+          body.length,
+          body.sublist(offset, end),
+          first: offset == 0,
+          last: end == body.length,
+        ),
+      );
+    }
+    expect(result.single.capturedLength, 384);
+    expect(result.single.bytes, List<int>.filled(384, 0x5a));
+  });
+
+  test('decodes DHCPv4 option 53 beyond byte 256 after reassembly', () {
+    final dhcp = <int>[
+      1,
+      1,
+      6,
+      0,
+      ...List<int>.filled(232, 0),
+      0x63,
+      0x82,
+      0x53,
+      0x63,
+      ...List<int>.filled(98, 0),
+      53,
+      1,
+      1,
+      255,
+    ];
+    expect(dhcp.length, 342);
+    final frame = ipv4UdpFrame(68, 67, dhcp);
+    expect(frame.length, 384);
+    final body = record(1, frame);
+    final parser = CaptureReassembler()..reset(sessionId: 11);
+    List<CaptureRecord> records = const [];
+    const chunkSize = 40;
+    for (var offset = 0; offset < body.length; offset += chunkSize) {
+      final end = (offset + chunkSize).clamp(0, body.length);
+      records = parser.add(
+        fragment(
+          11,
+          1,
+          offset,
+          body.length,
+          body.sublist(offset, end),
+          first: offset == 0,
+          last: end == body.length,
+        ),
+      );
+    }
+
+    expect(
+      decodeCapturePacket(records.single).details['messageType'],
+      'Discover (1, 0x01)',
+    );
+  });
+
   test('decodes VLAN IPv4 UDP within declared bounds and marks truncation', () {
     final frame = <int>[
       ...List<int>.filled(12, 0),

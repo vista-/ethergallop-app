@@ -561,9 +561,10 @@ void main() {
     await tester.pumpWidget(MyApp(client: client));
 
     expect(find.text('EtherGallop'), findsNothing);
-    expect(find.text('Ethernet'), findsOneWidget);
-    expect(find.text('IP diagnostics'), findsOneWidget);
-    expect(find.text('LLDP neighbor'), findsOneWidget);
+    expect(find.text('Connectivity'), findsOneWidget);
+    expect(find.text('Flush Address'), findsOneWidget);
+    expect(find.text('DHCP IP'), findsOneWidget);
+    expect(find.text('No diagnostics report yet.'), findsOneWidget);
     expect(find.text('No tester connected'), findsOneWidget);
 
     await tester.tap(find.text('Find tester'));
@@ -583,9 +584,229 @@ void main() {
 
     await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
 
-    expect(find.text('Ethernet'), findsOneWidget);
-    expect(find.text('IP diagnostics'), findsOneWidget);
-    expect(find.text('LLDP neighbor'), findsOneWidget);
+    expect(find.text('Connectivity'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dashboard scrolls LLDP above the bottom tab bar', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.viewPadding = const FakeViewPadding(top: 47, bottom: 34);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewPadding);
+
+    final client = _FakeEtherGallopClient()
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': true,
+          'ipv4Configured': true,
+          'lldp': {
+            'systemName': 'Switch',
+            'portDescription': 'Port 1',
+            'pvidPresent': true,
+            'pvid': 10,
+            'ttlS': 120,
+          },
+        },
+      );
+    await tester.pumpWidget(MyApp(client: client));
+    await tester.ensureVisible(find.text('LLDP neighbor'));
+    await tester.tap(find.text('LLDP neighbor'));
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(0, -2000),
+    );
+    await tester.pumpAndSettle();
+
+    final lldpBottom = tester.getRect(find.text('Expires in')).bottom;
+    final tabTop = tester.getRect(find.byType(CNTabBar)).top;
+    expect(lldpBottom, lessThan(tabTop - 20));
+  });
+
+  testWidgets('dashboard panels expand and retain state across tabs', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+
+    expect(find.text('Flush Address'), findsOneWidget);
+    await tester.tap(find.text('Connectivity'));
+    await tester.pumpAndSettle();
+    expect(find.text('Flush Address'), findsOneWidget);
+    expect(find.text('IPv4'), findsOneWidget);
+
+    await tester.tap(find.text('Route'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Status'));
+    await tester.pumpAndSettle();
+    expect(find.text('Flush Address'), findsOneWidget);
+    expect(find.text('IPv4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('expanding Connectivity keeps its title in place', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MyApp(client: _FakeEtherGallopClient()));
+
+    final title = find.text('Connectivity');
+    final titleTopBefore = tester.getTopLeft(title).dy;
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+
+    expect(tester.getTopLeft(title).dy, titleTopBefore);
+  });
+
+  testWidgets(
+    'diagnostics button fills its panel and adds no requested status',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final client = _FakeEtherGallopClient().._status = DeviceStatus.connected;
+      await tester.pumpWidget(MyApp(client: client));
+
+      Finder buttonClip(String label) => find
+          .ancestor(of: find.text(label), matching: find.byType(ClipPath))
+          .first;
+
+      final findTesterWidth = tester
+          .getSize(buttonClip('Find another tester'))
+          .width;
+      final diagnosticsClip = buttonClip('Run diagnostics');
+      final diagnosticsWidth = tester.getSize(diagnosticsClip).width;
+      expect(diagnosticsWidth, findTesterWidth);
+      final lldpTopBefore = tester.getTopLeft(find.text('LLDP neighbor')).dy;
+
+      await tester.tap(find.text('Run diagnostics'));
+      await tester.pump();
+
+      expect(client.diagnosticsRequested, isTrue);
+      expect(find.text('Run diagnostics'), findsOneWidget);
+      expect(
+        tester
+            .widget<CupertinoButton>(
+              find.ancestor(
+                of: find.text('Run diagnostics'),
+                matching: find.byType(CupertinoButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        find.text('The report updates when the pass completes.'),
+        findsNothing,
+      );
+      expect(tester.getTopLeft(find.text('LLDP neighbor')).dy, lldpTopBefore);
+    },
+  );
+
+  testWidgets('connected status pane follows the three dashboard panels', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final client = _FakeEtherGallopClient().._status = DeviceStatus.connected;
+    await tester.pumpWidget(MyApp(client: client));
+
+    final connectivityTop = tester.getTopLeft(find.text('Connectivity')).dy;
+    final diagnosticsTop = tester.getTopLeft(find.text('IP diagnostics')).dy;
+    final lldpTop = tester.getTopLeft(find.text('LLDP neighbor')).dy;
+    final connectionTop = tester
+        .getTopLeft(find.text('Connected to EtherGallop'))
+        .dy;
+    expect(connectivityTop, lessThan(diagnosticsTop));
+    expect(diagnosticsTop, lessThan(lldpTop));
+    expect(lldpTop, lessThan(connectionTop));
+  });
+
+  testWidgets('connectivity actions dispatch from current link state', (
+    tester,
+  ) async {
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {'linkUp': true, 'ipv4Configured': true},
+      );
+    await tester.pumpWidget(MyApp(client: client));
+    final flushButton = tester.widget<CupertinoButton>(
+      find.ancestor(
+        of: find.text('Flush Address'),
+        matching: find.byType(CupertinoButton),
+      ),
+    );
+    final linkOffButton = tester.widget<CupertinoButton>(
+      find.ancestor(
+        of: find.text('Turn Link Off'),
+        matching: find.byType(CupertinoButton),
+      ),
+    );
+    void expectContinuousButton(String label) {
+      final clip = tester.widget<ClipPath>(
+        find
+            .ancestor(of: find.text(label), matching: find.byType(ClipPath))
+            .first,
+      );
+      final shape = (clip.clipper! as ShapeBorderClipper).shape;
+      expect(shape, isA<ContinuousRectangleBorder>());
+      expect(
+        (shape as ContinuousRectangleBorder).borderRadius,
+        BorderRadius.circular(14),
+      );
+    }
+
+    expect(flushButton.color, const Color(0xFFB45309));
+    expect(linkOffButton.color, const Color(0xFFB42318));
+    expectContinuousButton('Flush Address');
+    expectContinuousButton('Turn Link Off');
+    expectContinuousButton('Find another tester');
+    expectContinuousButton('Run diagnostics');
+    await tester.tap(find.text('Flush Address'));
+    await tester.pump();
+    expect(client.flushAddressCalls, 1);
+    await tester.tap(find.text('Turn Link Off'));
+    await tester.pump();
+    expect(client.linkEnabledCalls, [false]);
+    client.publishReport(
+      const EtherGallopReport(
+        revision: 2,
+        data: {'linkUp': false, 'ipv4Configured': false},
+      ),
+    );
+    await tester.pump();
+    final linkOnButton = tester.widget<CupertinoButton>(
+      find.ancestor(
+        of: find.text('Turn Link On'),
+        matching: find.byType(CupertinoButton),
+      ),
+    );
+    expect(
+      linkOnButton.color,
+      CupertinoColors.activeBlue.resolveFrom(
+        tester.element(find.text('Turn Link On')),
+      ),
+    );
+    expectContinuousButton('Turn Link On');
+    await tester.tap(find.text('Turn Link On'));
+    await tester.pump();
+    expect(client.linkEnabledCalls, [false, true]);
     expect(tester.takeException(), isNull);
   });
 
@@ -749,6 +970,12 @@ void main() {
 
     await tester.pumpWidget(MyApp(client: client));
 
+    expect(find.text('Failed'), findsOneWidget);
+    expect(find.text('2.5 ms'), findsOneWidget);
+    expect(find.text('25.0 ms'), findsOneWidget);
+    await tester.tap(find.text('IP diagnostics'));
+    await tester.pumpAndSettle();
+
     expect(find.text('3/3'), findsOneWidget);
     expect(find.text('1/3'), findsOneWidget);
     expect(find.text('0/3'), findsOneWidget);
@@ -907,10 +1134,14 @@ class _FakeEtherGallopClient extends EtherGallopClient {
   EtherGallopReport? currentReport;
 
   bool scanStarted = false;
+  bool diagnosticsRequestedValue = false;
   final List<String> pingTargets = [];
   final List<String> mtrTargets = [];
   int stopRouteProbeCount = 0;
   bool captureSupportedValue = false;
+  bool connectivityActionBusyValue = false;
+  int flushAddressCalls = 0;
+  final List<bool> linkEnabledCalls = [];
   bool captureBusyValue = false;
   CaptureStatus? captureStatusValue;
   List<CaptureRecord> captureRecordsValue = [];
@@ -944,7 +1175,10 @@ class _FakeEtherGallopClient extends EtherGallopClient {
   String? get errorMessage => currentErrorMessage;
 
   @override
-  bool get diagnosticsRequested => false;
+  bool get diagnosticsRequested => diagnosticsRequestedValue;
+
+  @override
+  bool get connectivityActionBusy => connectivityActionBusyValue;
 
   @override
   bool get captureSupported => captureSupportedValue;
@@ -989,7 +1223,22 @@ class _FakeEtherGallopClient extends EtherGallopClient {
   Future<void> connect(DeviceCandidate device) async {}
 
   @override
-  Future<void> runDiagnostics() async {}
+  Future<void> runDiagnostics() async {
+    diagnosticsRequestedValue = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> flushAddress() async {
+    flushAddressCalls++;
+    return true;
+  }
+
+  @override
+  Future<bool> setLinkEnabled(bool enabled) async {
+    linkEnabledCalls.add(enabled);
+    return true;
+  }
 
   @override
   Future<bool> ping(String host) async {

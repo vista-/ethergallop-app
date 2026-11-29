@@ -27,7 +27,7 @@ void main() {
     expect(data.getUint32(0, Endian.little), 0xa1b2c3d4);
     expect(data.getUint16(4, Endian.little), 2);
     expect(data.getUint16(6, Endian.little), 4);
-    expect(data.getUint32(16, Endian.little), 256);
+    expect(data.getUint32(16, Endian.little), 384);
     expect(data.getUint32(20, Endian.little), 1);
 
     var offset = 24;
@@ -52,6 +52,19 @@ void main() {
     final pcap = buildPcap(const []);
     expect(pcap.length, 24);
     expect(ByteData.sublistView(pcap).getUint32(20, Endian.little), 1);
+  });
+
+  test('accepts legacy and maximum capture sizes, rejects larger frames', () {
+    for (final length in [256, 384]) {
+      final pcap = buildPcap([record(0, List.filled(length, 0), length)]);
+      final data = ByteData.sublistView(pcap);
+      expect(data.getUint32(16, Endian.little), 384);
+      expect(data.getUint32(32, Endian.little), length);
+    }
+    expect(
+      () => buildPcap([record(0, List.filled(385, 0), 385)]),
+      throwsArgumentError,
+    );
   });
 
   test('rejects out-of-range timestamps and invalid lengths', () {

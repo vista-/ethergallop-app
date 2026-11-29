@@ -287,10 +287,19 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
   }
 }
 
-class DashboardPage extends StatelessWidget {
+class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, required this.client});
 
   final EtherGallopClient client;
+
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  bool _connectivityExpanded = false;
+  bool _diagnosticsExpanded = false;
+  bool _lldpExpanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -299,20 +308,39 @@ class DashboardPage extends StatelessWidget {
       bottom: false,
 
       child: AnimatedBuilder(
-        animation: client,
+        animation: widget.client,
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
-            final report = client.report;
-            final connection = _ConnectionPanel(client: client);
-            final ethernet = _EthernetPanel(report: report);
-            final diagnostics = _DiagnosticsPanel(
-              client: client,
+            final report = widget.client.report;
+            final connection = _ConnectionPanel(client: widget.client);
+            final ethernet = _EthernetPanel(
+              client: widget.client,
               report: report,
+              expanded: _connectivityExpanded,
+              onToggle: () => setState(
+                () => _connectivityExpanded = !_connectivityExpanded,
+              ),
             );
-            final lldp = _LldpPanel(report: report);
+            final diagnostics = _DiagnosticsPanel(
+              client: widget.client,
+              report: report,
+              expanded: _diagnosticsExpanded,
+              onToggle: () =>
+                  setState(() => _diagnosticsExpanded = !_diagnosticsExpanded),
+            );
+            final lldp = _LldpPanel(
+              report: report,
+              expanded: _lldpExpanded,
+              onToggle: () => setState(() => _lldpExpanded = !_lldpExpanded),
+            );
 
             return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                MediaQuery.paddingOf(context).bottom + 100,
+              ),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1080),
@@ -321,12 +349,11 @@ class DashboardPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        connection,
-                        if (client.errorMessage != null) ...[
+                        if (widget.client.errorMessage != null) ...[
                           const SizedBox(height: 16),
-                          _ErrorBanner(message: client.errorMessage!),
+                          _ErrorBanner(message: widget.client.errorMessage!),
+                          const SizedBox(height: 16),
                         ],
-                        const SizedBox(height: 16),
                         if (constraints.maxWidth >= 760)
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -351,6 +378,8 @@ class DashboardPage extends StatelessWidget {
                           const SizedBox(height: 16),
                           lldp,
                         ],
+                        const SizedBox(height: 16),
+                        connection,
                       ],
                     ),
                   ),
@@ -474,18 +503,22 @@ class _ConnectionPanel extends StatelessWidget {
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
-            child: CNButton(
-              label: scanning
-                  ? 'Stop scanning'
-                  : connected
-                  ? 'Find another tester'
-                  : 'Find tester',
-              config: const CNButtonConfig(style: CNButtonStyle.filled),
-              onPressed: connecting
-                  ? null
-                  : scanning
-                  ? () => unawaited(client.stopScan())
-                  : () => unawaited(client.scan()),
+            child: _DashboardButtonClip(
+              child: CupertinoButton.filled(
+                borderRadius: BorderRadius.zero,
+                onPressed: connecting
+                    ? null
+                    : scanning
+                    ? () => unawaited(client.stopScan())
+                    : () => unawaited(client.scan()),
+                child: Text(
+                  scanning
+                      ? 'Stop scanning'
+                      : connected
+                      ? 'Find another tester'
+                      : 'Find tester',
+                ),
+              ),
             ),
           ),
         ],
@@ -495,19 +528,106 @@ class _ConnectionPanel extends StatelessWidget {
 }
 
 class _EthernetPanel extends StatelessWidget {
-  const _EthernetPanel({required this.report});
+  const _EthernetPanel({
+    required this.client,
+    required this.report,
+    required this.expanded,
+    required this.onToggle,
+  });
 
+  final EtherGallopClient client;
   final EtherGallopReport? report;
+  final bool expanded;
+  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
     final dhcp = report?.section('dhcp');
     final leaseValid = dhcp?['valid'] == true;
     final linkUp = report?.linkUp == true;
+    final linkStatus = report == null
+        ? 'Waiting for tester'
+        : linkUp
+        ? 'Up'
+        : 'Down';
 
     return _Panel(
-      title: 'Ethernet',
+      title: 'Connectivity',
       symbol: 'network',
+      expanded: expanded,
+      onToggle: onToggle,
+      summary: Column(
+        children: [
+          _DataRow(
+            label: 'Link',
+            value: linkStatus,
+            valueColor: report == null
+                ? null
+                : linkUp
+                ? CupertinoColors.systemGreen.resolveFrom(context)
+                : CupertinoColors.systemRed.resolveFrom(context),
+          ),
+          _DataRow(
+            label: 'DHCP status',
+            value: leaseValid
+                ? 'Configured'
+                : report == null
+                ? 'Waiting for tester'
+                : 'Not configured',
+          ),
+          _DataRow(
+            label: 'DHCP IP',
+            value: leaseValid ? _text(dhcp?['ip']) : '—',
+          ),
+        ],
+      ),
+      footer: Row(
+        children: [
+          Expanded(
+            child: _DashboardButtonClip(
+              child: CupertinoButton(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                borderRadius: BorderRadius.zero,
+                color: const Color(0xFFB45309),
+                onPressed:
+                    client.status == DeviceStatus.connected &&
+                        !client.connectivityActionBusy
+                    ? () => unawaited(client.flushAddress())
+                    : null,
+                child: Text(
+                  'Flush Address',
+                  style: CupertinoTheme.of(context).textTheme.textStyle
+                      .copyWith(
+                        color: CupertinoColors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _DashboardButtonClip(
+              child: CupertinoButton(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                borderRadius: BorderRadius.zero,
+                color: linkUp
+                    ? const Color(0xFFB42318)
+                    : CupertinoColors.activeBlue.resolveFrom(context),
+                onPressed:
+                    client.status == DeviceStatus.connected &&
+                        !client.connectivityActionBusy
+                    ? () => unawaited(client.setLinkEnabled(!linkUp))
+                    : null,
+                child: Text(
+                  linkUp ? 'Turn Link Off' : 'Turn Link On',
+                  style: const TextStyle(color: CupertinoColors.white),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
       child: Column(
         children: [
           _DataRow(
@@ -568,10 +688,17 @@ class _EthernetPanel extends StatelessWidget {
 }
 
 class _DiagnosticsPanel extends StatelessWidget {
-  const _DiagnosticsPanel({required this.client, required this.report});
+  const _DiagnosticsPanel({
+    required this.client,
+    required this.report,
+    required this.expanded,
+    required this.onToggle,
+  });
 
   final EtherGallopClient client;
   final EtherGallopReport? report;
+  final bool expanded;
+  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -579,6 +706,45 @@ class _DiagnosticsPanel extends StatelessWidget {
     return _Panel(
       title: 'IP diagnostics',
       symbol: 'gauge.open.with.lines.needle.67percent.and.arrowtriangle',
+      expanded: expanded,
+      onToggle: onToggle,
+      summary: diagnostics == null
+          ? const _EmptyDetail(text: 'No diagnostics report yet.')
+          : Column(
+              children: [
+                _PingSummaryRow(
+                  label: 'Gateway ping',
+                  ping: diagnostics['pingGateway'],
+                ),
+                _PingSummaryRow(
+                  label: '1.1.1.1 ping',
+                  ping: diagnostics['ping1111'],
+                ),
+                _PingSummaryRow(
+                  label: 'Google ping',
+                  ping: diagnostics['pingGoogle'],
+                ),
+                _StunSummary(result: diagnostics['stun']),
+              ],
+            ),
+      footer: Column(
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: _DashboardButtonClip(
+              child: CupertinoButton.filled(
+                borderRadius: BorderRadius.zero,
+                onPressed:
+                    client.status == DeviceStatus.connected &&
+                        !client.diagnosticsRequested
+                    ? () => unawaited(client.runDiagnostics())
+                    : null,
+                child: const Text('Run diagnostics'),
+              ),
+            ),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -586,42 +752,24 @@ class _DiagnosticsPanel extends StatelessWidget {
             const _EmptyDetail(text: 'No diagnostics report yet.'),
           ] else ...[
             _DataRow(
-              label: 'Uptime at pass',
-              value: _duration(diagnostics['uptimeS']),
-            ),
-            _DataRow(
               label: 'Captive portal',
               value: _captivePortal(diagnostics['captivePortal']),
             ),
-            _PingRow(label: 'Gateway ping', ping: diagnostics['pingGateway']),
-            _PingRow(label: '1.1.1.1 ping', ping: diagnostics['ping1111']),
-            _PingRow(label: 'Google ping', ping: diagnostics['pingGoogle']),
-            _TcpRow(result: diagnostics['tcpGoogle80']),
-            _StunRow(result: diagnostics['stun']),
             _ExternalIpRow(result: diagnostics['externalIp']),
             _PmtudRow(result: diagnostics['pmtud']),
-          ],
-          const SizedBox(height: 12),
-          CNButton(
-            label: client.diagnosticsRequested
-                ? 'Diagnostics requested'
-                : 'Run diagnostics',
-            config: const CNButtonConfig(style: CNButtonStyle.filled),
-            onPressed:
-                client.status == DeviceStatus.connected &&
-                    !client.diagnosticsRequested
-                ? () => unawaited(client.runDiagnostics())
-                : null,
-          ),
-          if (client.diagnosticsRequested) ...[
-            const SizedBox(height: 8),
-            Text(
-              'The report updates when the pass completes.',
-              textAlign: TextAlign.center,
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-                fontSize: 13,
-              ),
+            const _DetailSectionTitle(title: 'Gateway ping'),
+            _PingRow(label: 'Results', ping: diagnostics['pingGateway']),
+            const _DetailSectionTitle(title: '1.1.1.1 ping'),
+            _PingRow(label: 'Results', ping: diagnostics['ping1111']),
+            const _DetailSectionTitle(title: 'Google ping'),
+            _PingRow(label: 'Results', ping: diagnostics['pingGoogle']),
+            _TcpRow(result: diagnostics['tcpGoogle80']),
+            const _DetailSectionTitle(title: 'STUN'),
+            _StunRow(result: diagnostics['stun'], showTitle: false),
+            const _DetailSectionTitle(title: 'Pass'),
+            _DataRow(
+              label: 'Uptime at pass',
+              value: _duration(diagnostics['uptimeS']),
             ),
           ],
         ],
@@ -631,9 +779,15 @@ class _DiagnosticsPanel extends StatelessWidget {
 }
 
 class _LldpPanel extends StatelessWidget {
-  const _LldpPanel({required this.report});
+  const _LldpPanel({
+    required this.report,
+    required this.expanded,
+    required this.onToggle,
+  });
 
   final EtherGallopReport? report;
+  final bool expanded;
+  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -641,6 +795,28 @@ class _LldpPanel extends StatelessWidget {
     return _Panel(
       title: 'LLDP neighbor',
       symbol: 'rectangle.connected.to.line.below',
+      expanded: expanded,
+      onToggle: onToggle,
+      summary: neighbor == null
+          ? const _EmptyDetail(text: 'No LLDP neighbor detected.')
+          : Column(
+              children: [
+                _DataRow(
+                  label: 'System name',
+                  value: _text(neighbor['systemName']),
+                ),
+                _DataRow(
+                  label: 'Port name',
+                  value: _text(neighbor['portDescription']),
+                ),
+                _DataRow(
+                  label: 'VLAN ID',
+                  value: neighbor['pvidPresent'] == true
+                      ? _text(neighbor['pvid'])
+                      : 'Not advertised',
+                ),
+              ],
+            ),
       child: neighbor == null
           ? const _EmptyDetail(text: 'No LLDP neighbor detected.')
           : Column(
@@ -650,7 +826,7 @@ class _LldpPanel extends StatelessWidget {
                   value: _text(neighbor['systemName']),
                 ),
                 _DataRow(
-                  label: 'Port',
+                  label: 'Port name',
                   value: _text(neighbor['portDescription']),
                 ),
                 _DataRow(
@@ -749,27 +925,29 @@ class _TcpRow extends StatelessWidget {
 }
 
 class _StunRow extends StatelessWidget {
-  const _StunRow({required this.result});
+  const _StunRow({required this.result, this.showTitle = true});
 
   final dynamic result;
+  final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
     if (result is! Map<String, dynamic> || result['ran'] != true) {
-      return const _DataRow(label: 'STUN', value: 'Not run');
+      return _DataRow(label: showTitle ? 'STUN' : 'Results', value: 'Not run');
     }
     final received = _packetCount(result['received']);
     final sent = _packetCount(result['sent']);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(
-            'STUN',
-            style: CupertinoTheme.of(context).textTheme.textStyle,
+        if (showTitle)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              'STUN',
+              style: CupertinoTheme.of(context).textTheme.textStyle,
+            ),
           ),
-        ),
         Semantics(
           label:
               '$received of $sent packets received; ${_percent(result['lossPct'])}% loss',
@@ -838,6 +1016,122 @@ class _PacketDistributionBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PingSummaryRow extends StatelessWidget {
+  const _PingSummaryRow({required this.label, required this.ping});
+
+  final String label;
+  final dynamic ping;
+
+  @override
+  Widget build(BuildContext context) {
+    final ran = ping is Map<String, dynamic> && ping['ran'] == true;
+    final received = ran ? _packetCount(ping['received']) : 0;
+    final sent = ran ? _packetCount(ping['sent']) : 0;
+    final failed = ran && received == 0;
+    final status = !ran
+        ? 'Not run'
+        : failed
+        ? 'Failed'
+        : '$received/$sent';
+    final color = failed
+        ? CupertinoColors.systemRed.resolveFrom(context)
+        : ran && received > 0
+        ? CupertinoColors.systemGreen.resolveFrom(context)
+        : null;
+    final latency = ran && received > 0 ? _milliseconds(ping['rttAvgMs']) : '—';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: CupertinoTheme.of(context).textTheme.textStyle,
+            ),
+          ),
+          Text(
+            status,
+            style: CupertinoTheme.of(context).textTheme.textStyle
+                .copyWith(color: color),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            latency,
+            style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              color: ran && received > 0
+                  ? CupertinoColors.systemGreen.resolveFrom(context)
+                  : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StunSummary extends StatelessWidget {
+  const _StunSummary({required this.result});
+
+  final dynamic result;
+
+  @override
+  Widget build(BuildContext context) {
+    final ran = result is Map<String, dynamic> && result['ran'] == true;
+    final received = ran ? _packetCount(result['received']) : 0;
+    final sent = ran ? _packetCount(result['sent']) : 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'STUN',
+              style: CupertinoTheme.of(context).textTheme.textStyle,
+            ),
+          ),
+          if (ran)
+            SizedBox(
+              width: 120,
+              child: Semantics(
+                label:
+                    '$received of $sent packets received; ${_percent(result['lossPct'])}% loss',
+                child: ExcludeSemantics(
+                  child: _PacketDistributionBar(received: received, sent: sent),
+                ),
+              ),
+            )
+          else
+            Text(
+              'Not run',
+              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailSectionTitle extends StatelessWidget {
+  const _DetailSectionTitle({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 14, bottom: 4),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        title,
+        style: CupertinoTheme.of(context).textTheme.textStyle
+            .copyWith(fontWeight: FontWeight.w600),
+      ),
+    ),
+  );
 }
 
 class _RawDhcpOptions extends StatefulWidget {
@@ -937,10 +1231,22 @@ class _PmtudRow extends StatelessWidget {
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({this.title, this.symbol, required this.child});
+  const _Panel({
+    this.title,
+    this.symbol,
+    this.summary,
+    this.expanded,
+    this.onToggle,
+    this.footer,
+    required this.child,
+  });
 
   final String? title;
   final String? symbol;
+  final Widget? summary;
+  final bool? expanded;
+  final VoidCallback? onToggle;
+  final Widget? footer;
   final Widget child;
 
   @override
@@ -958,7 +1264,54 @@ class _Panel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (title != null) ...[
+            if (title != null && expanded != null) ...[
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                minSize: 0,
+                onPressed: onToggle,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        if (symbol != null) ...[
+                          CNIcon(
+                            symbol: CNSymbol(symbol!),
+                            size: 18,
+                            color: CupertinoColors.secondaryLabel.resolveFrom(
+                              context,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: Text(
+                            title!,
+                            style: colors.textTheme.navTitleTextStyle,
+                            textAlign: TextAlign.left,
+                          ),
+                        ),
+                        Icon(
+                          expanded!
+                              ? CupertinoIcons.chevron_up
+                              : CupertinoIcons.chevron_down,
+                          size: 16,
+                          color: CupertinoColors.secondaryLabel.resolveFrom(
+                            context,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (!expanded! && summary != null) ...[
+                      const SizedBox(height: 6),
+                      summary!,
+                    ],
+                  ],
+                ),
+              ),
+              if (expanded!) ...[const SizedBox(height: 12), child],
+              if (footer != null) ...[const SizedBox(height: 12), footer!],
+            ] else if (title != null) ...[
               Row(
                 children: [
                   if (symbol != null) ...[
@@ -976,7 +1329,7 @@ class _Panel extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
-            child,
+            if (expanded == null) child,
           ],
         ),
       ),
@@ -1021,6 +1374,20 @@ class _DataRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DashboardButtonClip extends StatelessWidget {
+  const _DashboardButtonClip({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipPath(
+    clipper: ShapeBorderClipper(
+      shape: ContinuousRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    child: child,
+  );
 }
 
 class _EmptyDetail extends StatelessWidget {

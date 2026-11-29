@@ -4,7 +4,7 @@ import 'capture.dart';
 
 /// Builds a classic microsecond-resolution PCAP containing Ethernet frames.
 Uint8List buildPcap(List<CaptureRecord> records) {
-  const snapLength = 256;
+  const snapLength = 384;
   const maxUint32 = 0xffffffff;
 
   var firstTimestamp = 0;

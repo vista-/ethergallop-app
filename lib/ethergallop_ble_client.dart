@@ -54,6 +54,9 @@ abstract class EtherGallopClient extends ChangeNotifier {
   Future<bool> ping(String host);
   Future<bool> startMtr(String host);
   Future<bool> stopRouteProbe();
+  Future<bool> flushAddress();
+  Future<bool> setLinkEnabled(bool enabled);
+  bool get connectivityActionBusy;
   bool get captureSupported;
   bool get captureBusy;
   CaptureStatus? get captureStatus;
@@ -107,6 +110,7 @@ class EtherGallopBleClient extends EtherGallopClient {
   Timer? _captureSettlingTimer;
   Timer? _captureExpiryTimer;
   bool _fetchingReport = false;
+  bool _connectivityActionBusy = false;
   bool _reportNotificationsReady = false;
   bool _reportSnapshotReady = false;
   int _negotiatedAttMtu = 23;
@@ -154,6 +158,9 @@ class EtherGallopBleClient extends EtherGallopClient {
 
   @override
   bool get diagnosticsRequested => _diagnosticsRequested;
+
+  @override
+  bool get connectivityActionBusy => _connectivityActionBusy;
 
   @override
   bool get captureSupported => _captureSupported;
@@ -1305,6 +1312,49 @@ class EtherGallopBleClient extends EtherGallopClient {
         _setError('Could not stop MTR: $error');
       }
       return false;
+    }
+  }
+
+  @override
+  Future<bool> flushAddress() =>
+      _writeConnectivityCommand('dhcp_flush', 'flush the address');
+
+  @override
+  Future<bool> setLinkEnabled(bool enabled) => _writeConnectivityCommand(
+    'link_set ${enabled ? 1 : 0}',
+    '${enabled ? 'enable' : 'disable'} the link',
+  );
+
+  Future<bool> _writeConnectivityCommand(String command, String action) async {
+    if (_connectivityActionBusy) return false;
+    final id = _activeDeviceId;
+    final generation = _connectionGeneration;
+    if (_status != DeviceStatus.connected || id == null) {
+      _setError('Connect to a tester before attempting to $action.');
+      return false;
+    }
+    _connectivityActionBusy = true;
+    notifyListeners();
+    try {
+      await _ble.writeCharacteristicWithResponse(
+        QualifiedCharacteristic(
+          deviceId: id,
+          serviceId: _serviceUuid,
+          characteristicId: _commandUuid,
+        ),
+        value: utf8.encode(command),
+      );
+      if (generation != _connectionGeneration) return false;
+      _errorMessage = null;
+      return true;
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _setError('Could not $action: $error');
+      }
+      return false;
+    } finally {
+      _connectivityActionBusy = false;
+      notifyListeners();
     }
   }
 

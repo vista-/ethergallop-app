@@ -210,7 +210,7 @@ class CaptureReassembler {
       final seq = _u32le(batch, p), timestamp = _u64le(batch, p + 4);
       final original = _u16(batch, p + 12), captured = _u16(batch, p + 14);
       final direction = batch[p + 16], flags = batch[p + 17];
-      if (captured > 256 ||
+      if (captured > 384 ||
           captured > original ||
           direction > 1 ||
           (flags & 0xfe) != 0 ||
