@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' as material;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'capture.dart';
@@ -32,6 +33,19 @@ class _CapturePageState extends State<CapturePage> {
   late final Listenable _animation;
   late final bool _ownsSession;
   bool _scrollRebuildScheduled = false;
+
+  bool get _useMaterial =>
+      material.Theme.of(context).platform == TargetPlatform.android &&
+      context.findAncestorWidgetOfExactType<CupertinoApp>() == null;
+
+  Widget _platformScrollbar(Widget child) => _useMaterial
+      ? material.Scrollbar(controller: _scrollController, child: child)
+      : CupertinoScrollbar(
+          controller: _scrollController,
+          thickness: 3,
+          thicknessWhileDragging: 6,
+          child: child,
+        );
 
   @override
   void initState() {
@@ -103,11 +117,8 @@ class _CapturePageState extends State<CapturePage> {
 
         return Stack(
           children: [
-            CupertinoScrollbar(
-              controller: _scrollController,
-              thickness: 3,
-              thicknessWhileDragging: 6,
-              child: CustomScrollView(
+            _platformScrollbar(
+              CustomScrollView(
                 controller: _scrollController,
                 slivers: [
                   SliverToBoxAdapter(
@@ -115,9 +126,12 @@ class _CapturePageState extends State<CapturePage> {
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 7),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: CupertinoColors
-                              .secondarySystemGroupedBackground
-                              .resolveFrom(context),
+                          color: _useMaterial
+                              ? material.Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerLow
+                              : CupertinoColors.secondarySystemGroupedBackground
+                                    .resolveFrom(context),
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Padding(
@@ -133,23 +147,36 @@ class _CapturePageState extends State<CapturePage> {
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      CNIcon(
-                                        symbol: const CNSymbol(
-                                          'list.bullet.rectangle',
+                                      if (_useMaterial)
+                                        Icon(
+                                          material.Icons.list_alt,
+                                          size: 18,
+                                          color: material.Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        )
+                                      else
+                                        CNIcon(
+                                          symbol: const CNSymbol(
+                                            'list.bullet.rectangle',
+                                          ),
+                                          size: 18,
+                                          color: CupertinoColors.secondaryLabel
+                                              .resolveFrom(context),
                                         ),
-                                        size: 18,
-                                        color: CupertinoColors.secondaryLabel
-                                            .resolveFrom(context),
-                                      ),
                                       const SizedBox(width: 8),
                                       Flexible(
                                         child: Text(
                                           'Packet capture',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: CupertinoTheme.of(context)
-                                              .textTheme
-                                              .navTitleTextStyle,
+                                          style: _useMaterial
+                                              ? material.Theme.of(context)
+                                                    .textTheme
+                                                    .titleLarge
+                                              : CupertinoTheme.of(context)
+                                                    .textTheme
+                                                    .navTitleTextStyle,
                                         ),
                                       ),
                                     ],
@@ -167,40 +194,72 @@ class _CapturePageState extends State<CapturePage> {
                                   return Row(
                                     children: [
                                       Expanded(
-                                        child: CupertinoSearchTextField(
-                                          controller: _filterController,
-                                          placeholder: 'Display filter',
-                                          onChanged: _setFilter,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      CupertinoButton(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: compact ? 4 : 8,
-                                          vertical: 5,
-                                        ),
-                                        onPressed: () => _showPresets(context),
-                                        child: compact
-                                            ? Semantics(
-                                                label: 'Display filter presets',
-                                                button: true,
-                                                child: const Icon(
-                                                  CupertinoIcons
-                                                      .slider_horizontal_3,
-                                                ),
+                                        child: _useMaterial
+                                            ? material.TextField(
+                                                controller: _filterController,
+                                                onChanged: _setFilter,
+                                                decoration:
+                                                    const material.InputDecoration(
+                                                      hintText:
+                                                          'Display filter',
+                                                      prefixIcon: material.Icon(
+                                                        material.Icons.search,
+                                                      ),
+                                                      isDense: true,
+                                                      border:
+                                                          material.OutlineInputBorder(),
+                                                    ),
                                               )
-                                            : const Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Text('Presets'),
-                                                  SizedBox(width: 3),
-                                                  Icon(
-                                                    CupertinoIcons.chevron_down,
-                                                    size: 12,
-                                                  ),
-                                                ],
+                                            : CupertinoSearchTextField(
+                                                controller: _filterController,
+                                                placeholder: 'Display filter',
+                                                onChanged: _setFilter,
                                               ),
                                       ),
+                                      const SizedBox(width: 4),
+                                      _useMaterial
+                                          ? material.TextButton.icon(
+                                              key: const ValueKey(
+                                                'capture-filter-presets',
+                                              ),
+                                              onPressed: () =>
+                                                  _showPresets(context),
+                                              icon: const material.Icon(
+                                                material.Icons.tune,
+                                                size: 18,
+                                              ),
+                                              label: const Text('Presets'),
+                                            )
+                                          : CupertinoButton(
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: compact ? 4 : 8,
+                                                vertical: 5,
+                                              ),
+                                              onPressed: () =>
+                                                  _showPresets(context),
+                                              child: compact
+                                                  ? Semantics(
+                                                      label: 'Display filter presets',
+                                                      button: true,
+                                                      child: const Icon(
+                                                        CupertinoIcons
+                                                            .slider_horizontal_3,
+                                                      ),
+                                                    )
+                                                  : const Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Text('Presets'),
+                                                        SizedBox(width: 3),
+                                                        Icon(
+                                                          CupertinoIcons
+                                                              .chevron_down,
+                                                          size: 12,
+                                                        ),
+                                                      ],
+                                                    ),
+                                            ),
                                     ],
                                   );
                                 },
@@ -227,24 +286,43 @@ class _CapturePageState extends State<CapturePage> {
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              CupertinoButton.filled(
-                                key: const ValueKey('capture-control'),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 7,
+                              if (_useMaterial)
+                                material.FilledButton(
+                                  key: const ValueKey('capture-control'),
+                                  onPressed:
+                                      _session.busy ||
+                                          widget.client.captureBusy ||
+                                          !connected ||
+                                          !widget.client.captureSupported
+                                      ? null
+                                      : active
+                                      ? () => unawaited(_session.stopCapture())
+                                      : () =>
+                                            unawaited(_session.startCapture()),
+                                  child: Text(
+                                    active ? 'Stop capture' : 'Start capture',
+                                  ),
+                                )
+                              else
+                                CupertinoButton.filled(
+                                  key: const ValueKey('capture-control'),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 7,
+                                  ),
+                                  onPressed:
+                                      _session.busy ||
+                                          widget.client.captureBusy ||
+                                          !connected ||
+                                          !widget.client.captureSupported
+                                      ? null
+                                      : active
+                                      ? () => unawaited(_session.stopCapture())
+                                      : () =>
+                                            unawaited(_session.startCapture()),
+                                  child: Text(
+                                    active ? 'Stop capture' : 'Start capture',
+                                  ),
                                 ),
-                                onPressed:
-                                    _session.busy ||
-                                        widget.client.captureBusy ||
-                                        !connected ||
-                                        !widget.client.captureSupported
-                                    ? null
-                                    : active
-                                    ? () => unawaited(_session.stopCapture())
-                                    : () => unawaited(_session.startCapture()),
-                                child: Text(
-                                  active ? 'Stop capture' : 'Start capture',
-                                ),
-                              ),
                               if (connected &&
                                   !widget.client.captureSupported) ...[
                                 const SizedBox(height: 4),
@@ -325,24 +403,34 @@ class _CapturePageState extends State<CapturePage> {
                 bottom: 105,
                 child: SizedBox(
                   width: 80,
-                  child: CNButton(
-                    key: const ValueKey('capture-jump-to-live'),
-                    label: 'Live',
-                    customIcon: CupertinoIcons.chevron_up,
-                    onPressed: _jumpToLive,
-                    config: const CNButtonConfig(
-                      style: CNButtonStyle.glass,
-                      minHeight: 44,
-                      customIconSize: 10,
-                      padding: EdgeInsets.zero,
-                      imagePadding: 6,
-                      contentPadding: EdgeInsetsDirectional.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      labelFontSize: 14,
-                    ),
-                  ),
+                  child: _useMaterial
+                      ? material.FilledButton.tonalIcon(
+                          key: const ValueKey('capture-jump-to-live'),
+                          onPressed: _jumpToLive,
+                          icon: const material.Icon(
+                            material.Icons.arrow_upward,
+                            size: 16,
+                          ),
+                          label: const Text('Live'),
+                        )
+                      : CNButton(
+                          key: const ValueKey('capture-jump-to-live'),
+                          label: 'Live',
+                          customIcon: CupertinoIcons.chevron_up,
+                          onPressed: _jumpToLive,
+                          config: const CNButtonConfig(
+                            style: CNButtonStyle.glass,
+                            minHeight: 44,
+                            customIconSize: 10,
+                            padding: EdgeInsets.zero,
+                            imagePadding: 6,
+                            contentPadding: EdgeInsetsDirectional.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            labelFontSize: 14,
+                          ),
+                        ),
                 ),
               ),
           ],
@@ -365,6 +453,36 @@ class _CapturePageState extends State<CapturePage> {
       'L2 Discovery Protocols': 'lldp || cdp',
       'mDNS / DNS-SD': 'mdns',
     };
+    if (_useMaterial) {
+      material.showDialog<void>(
+        context: context,
+        builder: (context) => material.SimpleDialog(
+          title: const Text('Display filter presets'),
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                'Filters received packets only. Supports arp, icmp, icmpv6, tcp, udp, lldp, cdp, mdns, ip and ipv6.',
+              ),
+            ),
+            for (final entry in presets.entries)
+              material.SimpleDialogOption(
+                onPressed: () {
+                  _filterController.text = entry.value;
+                  _setFilter(entry.value);
+                  Navigator.pop(context);
+                },
+                child: Text(entry.key),
+              ),
+            material.SimpleDialogOption(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     showCupertinoModalPopup<void>(
       context: context,
       builder: (context) => CupertinoActionSheet(
@@ -393,6 +511,21 @@ class _CapturePageState extends State<CapturePage> {
   }
 
   void _showDetails(BuildContext context, CaptureRecord record) {
+    if (_useMaterial) {
+      material.showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (context) => _CaptureDetails(
+          record: record,
+          relativeTimestampUs:
+              record.timestampUs -
+              (widget.client.captureFirstTimestampUs ?? record.timestampUs),
+          decoded: _decoded(record),
+        ),
+      );
+      return;
+    }
     showCupertinoModalPopup<void>(
       context: context,
       builder: (context) => _CaptureDetails(
@@ -465,121 +598,128 @@ class _CaptureRow extends StatelessWidget {
                 ? CupertinoColors.systemBlue
                 : CupertinoColors.systemPurple)
             .resolveFrom(context);
-    return CupertinoButton(
-      padding: EdgeInsets.zero,
-      onPressed: onTap,
-      child: Container(
-        width: double.infinity,
-        constraints: const BoxConstraints(minHeight: 82),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        color: protocolColor.withValues(alpha: 0.08),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '#${record.sequence} · ${packet.networkLayer}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'SF Mono',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: CupertinoColors.label.resolveFrom(context),
+    final content = Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 82),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      color: protocolColor.withValues(alpha: 0.08),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '#${record.sequence} · ${packet.networkLayer}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'SF Mono',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: CupertinoColors.label.resolveFrom(context),
+                      ),
+                    ),
+                    Text(
+                      '${_relative(relativeTimestampUs)} · ${record.originalLength} B',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'SF Mono',
+                        fontSize: 12,
+                        color: CupertinoColors.secondaryLabel.resolveFrom(
+                          context,
                         ),
                       ),
-                      Text(
-                        '${_relative(relativeTimestampUs)} · ${record.originalLength} B',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'SF Mono',
-                          fontSize: 12,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                flex: 3,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    runSpacing: 3,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _TagPill(label: packet.protocol, color: protocolColor),
+                      for (final vlanId in packet.vlanIds)
+                        _TagPill(
+                          label: 'VLAN $vlanId',
                           color: CupertinoColors.secondaryLabel.resolveFrom(
                             context,
                           ),
                         ),
+                      if (record.truncated)
+                        _TagPill(
+                          label: 'TRUNC',
+                          color: CupertinoColors.systemOrange.resolveFrom(
+                            context,
+                          ),
+                        ),
+                      _TagPill(
+                        label: record.direction == 0 ? 'RX' : 'TX',
+                        color: directionColor,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 5),
-                Flexible(
-                  flex: 3,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 4,
-                      runSpacing: 3,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _TagPill(label: packet.protocol, color: protocolColor),
-                        for (final vlanId in packet.vlanIds)
-                          _TagPill(
-                            label: 'VLAN $vlanId',
-                            color: CupertinoColors.secondaryLabel.resolveFrom(
-                              context,
-                            ),
-                          ),
-                        if (record.truncated)
-                          _TagPill(
-                            label: 'TRUNC',
-                            color: CupertinoColors.systemOrange.resolveFrom(
-                              context,
-                            ),
-                          ),
-                        _TagPill(
-                          label: record.direction == 0 ? 'RX' : 'TX',
-                          color: directionColor,
-                        ),
-                      ],
-                    ),
-                  ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _endpointColumn(
+                  context,
+                  'Src',
+                  packet.sourceMac,
+                  packet.sourceAddress,
+                  packet.ipVersion,
+                  rightAligned: true,
                 ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _endpointColumn(
-                    context,
-                    'Src',
-                    packet.sourceMac,
-                    packet.sourceAddress,
-                    packet.ipVersion,
-                    rightAligned: true,
-                  ),
+              ),
+              const SizedBox(width: 5),
+              Icon(
+                CupertinoIcons.arrow_right,
+                size: 14,
+                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: _endpointColumn(
+                  context,
+                  'Dst',
+                  packet.destinationMac,
+                  packet.destinationAddress,
+                  packet.ipVersion,
                 ),
-                const SizedBox(width: 5),
-                Icon(
-                  CupertinoIcons.arrow_right,
-                  size: 14,
-                  color: CupertinoColors.secondaryLabel.resolveFrom(context),
-                ),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: _endpointColumn(
-                    context,
-                    'Dst',
-                    packet.destinationMac,
-                    packet.destinationAddress,
-                    packet.ipVersion,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
+    return material.Theme.of(context).platform == TargetPlatform.android &&
+            context.findAncestorWidgetOfExactType<CupertinoApp>() == null
+        ? material.Material(
+            color: material.Colors.transparent,
+            child: material.InkWell(onTap: onTap, child: content),
+          )
+        : CupertinoButton(
+            padding: EdgeInsets.zero,
+            onPressed: onTap,
+            child: content,
+          );
   }
 
   Widget _endpointColumn(
@@ -728,198 +868,224 @@ class _CaptureDetailsState extends State<_CaptureDetails> {
   bool _ascii = false;
 
   @override
-  Widget build(BuildContext context) => CupertinoPopupSurface(
-    child: ColoredBox(
-      color: CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
-        context,
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.84,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 7,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Packet details',
-                        style: CupertinoTheme.of(context)
-                            .textTheme
-                            .navTitleTextStyle,
-                      ),
+  Widget build(BuildContext context) => _isAndroid(context)
+      ? material.Material(child: _detailsContent(context))
+      : CupertinoPopupSurface(child: _detailsContent(context));
+
+  bool _isAndroid(BuildContext context) =>
+      material.Theme.of(context).platform == TargetPlatform.android &&
+      context.findAncestorWidgetOfExactType<CupertinoApp>() == null;
+
+  Widget _detailsContent(BuildContext context) => ColoredBox(
+    color: _isAndroid(context)
+        ? material.Theme.of(context).colorScheme.surfaceContainerLow
+        : CupertinoColors.secondarySystemGroupedBackground.resolveFrom(context),
+    child: SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.84,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Packet details',
+                      style: _isAndroid(context)
+                          ? material.Theme.of(context).textTheme.titleLarge
+                          : CupertinoTheme.of(context)
+                                .textTheme
+                                .navTitleTextStyle,
                     ),
+                  ),
+                  if (_isAndroid(context))
+                    material.TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Done'),
+                    )
+                  else
                     CupertinoButton(
                       padding: EdgeInsets.zero,
                       onPressed: () => Navigator.pop(context),
                       child: const Text('Done'),
                     ),
-                  ],
-                ),
+                ],
               ),
-              Expanded(
-                child: ListView(
-                  key: const ValueKey('capture-detail-scroll'),
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 20),
-                  children: [
+            ),
+            Expanded(
+              child: ListView(
+                key: const ValueKey('capture-detail-scroll'),
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 20),
+                children: [
+                  _detail(
+                    context,
+                    'Sequence',
+                    '${widget.record.sequence}',
+                    mono: true,
+                  ),
+                  _detail(
+                    context,
+                    'Timestamp',
+                    _relative(widget.relativeTimestampUs),
+                    mono: true,
+                  ),
+                  _detail(
+                    context,
+                    'Direction',
+                    widget.record.direction == 0 ? 'RX' : 'TX',
+                  ),
+                  _detail(
+                    context,
+                    'Source MAC',
+                    widget.decoded.sourceMac ?? 'Unavailable',
+                    mono: true,
+                  ),
+                  _detail(
+                    context,
+                    'Destination MAC',
+                    widget.decoded.destinationMac ?? 'Unavailable',
+                    mono: true,
+                  ),
+                  if (widget.decoded.ipVersion != null) ...[
                     _detail(
                       context,
-                      'Sequence',
-                      '${widget.record.sequence}',
+                      'Source IP',
+                      widget.decoded.sourceAddress ?? 'Unavailable',
                       mono: true,
                     ),
                     _detail(
                       context,
-                      'Timestamp',
-                      _relative(widget.relativeTimestampUs),
+                      'Destination IP',
+                      widget.decoded.destinationAddress ?? 'Unavailable',
                       mono: true,
                     ),
                     _detail(
                       context,
-                      'Direction',
-                      widget.record.direction == 0 ? 'RX' : 'TX',
+                      'IP version',
+                      'IPv${widget.decoded.ipVersion}',
                     ),
                     _detail(
                       context,
-                      'Source MAC',
-                      widget.decoded.sourceMac ?? 'Unavailable',
+                      'IP protocol',
+                      widget.decoded.ipProtocol == null
+                          ? 'Unavailable'
+                          : captureIpProtocolLabel(widget.decoded.ipProtocol!),
+                    ),
+                  ] else if (widget.decoded.protocol == 'ARP') ...[
+                    _detail(
+                      context,
+                      'Sender protocol address',
+                      widget.decoded.sourceAddress ?? 'Unavailable',
                       mono: true,
                     ),
                     _detail(
                       context,
-                      'Destination MAC',
-                      widget.decoded.destinationMac ?? 'Unavailable',
+                      'Target protocol address',
+                      widget.decoded.destinationAddress ?? 'Unavailable',
                       mono: true,
                     ),
-                    if (widget.decoded.ipVersion != null) ...[
-                      _detail(
-                        context,
-                        'Source IP',
-                        widget.decoded.sourceAddress ?? 'Unavailable',
-                        mono: true,
-                      ),
-                      _detail(
-                        context,
-                        'Destination IP',
-                        widget.decoded.destinationAddress ?? 'Unavailable',
-                        mono: true,
-                      ),
-                      _detail(
-                        context,
-                        'IP version',
-                        'IPv${widget.decoded.ipVersion}',
-                      ),
-                      _detail(
-                        context,
-                        'IP protocol',
-                        widget.decoded.ipProtocol == null
-                            ? 'Unavailable'
-                            : captureIpProtocolLabel(
-                                widget.decoded.ipProtocol!,
-                              ),
-                      ),
-                    ] else if (widget.decoded.protocol == 'ARP') ...[
-                      _detail(
-                        context,
-                        'Sender protocol address',
-                        widget.decoded.sourceAddress ?? 'Unavailable',
-                        mono: true,
-                      ),
-                      _detail(
-                        context,
-                        'Target protocol address',
-                        widget.decoded.destinationAddress ?? 'Unavailable',
-                        mono: true,
-                      ),
-                    ],
-                    if (widget.decoded.vlanIds.isNotEmpty)
-                      _detail(
-                        context,
-                        'VLANs',
-                        widget.decoded.vlanIds.join(' → '),
-                        mono: true,
-                      ),
+                  ],
+                  if (widget.decoded.vlanIds.isNotEmpty)
                     _detail(
                       context,
-                      'Captured / original',
-                      '${widget.record.capturedLength} / ${widget.record.originalLength} bytes',
+                      'VLANs',
+                      widget.decoded.vlanIds.join(' → '),
+                      mono: true,
                     ),
-                    _detail(
+                  _detail(
+                    context,
+                    'Captured / original',
+                    '${widget.record.capturedLength} / ${widget.record.originalLength} bytes',
+                  ),
+                  _detail(
+                    context,
+                    'Truncated',
+                    widget.record.truncated ? 'Yes' : 'No',
+                  ),
+                  _detail(context, 'Summary', widget.decoded.summary),
+                  ...widget.decoded.details.entries.map((entry) {
+                    final tlv = RegExp(r'^tlv\.\d+\.(.+)$')
+                        .firstMatch(entry.key);
+                    return _detail(
                       context,
-                      'Truncated',
-                      widget.record.truncated ? 'Yes' : 'No',
-                    ),
-                    _detail(context, 'Summary', widget.decoded.summary),
-                    ...widget.decoded.details.entries.map((entry) {
-                      final tlv = RegExp(r'^tlv\.\d+\.(.+)$')
-                          .firstMatch(entry.key);
-                      return _detail(
-                        context,
-                        tlv?.group(1) ?? _detailFieldName(entry.key),
-                        entry.value,
-                        mono: true,
-                        indent: tlv != null,
+                      tlv?.group(1) ?? _detailFieldName(entry.key),
+                      entry.value,
+                      mono: true,
+                      indent: tlv != null,
+                    );
+                  }),
+                  const SizedBox(height: 10),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Stack the byte controls when width or scaled text needs more space.
+                      final compact =
+                          constraints.maxWidth < 380 ||
+                          MediaQuery.textScalerOf(context).scale(14) > 16.8;
+                      final title = Text(
+                        'Captured bytes',
+                        style: CupertinoTheme.of(context).textTheme.textStyle
+                            .copyWith(fontWeight: FontWeight.w600),
                       );
-                    }),
-                    const SizedBox(height: 10),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        // Stack the byte controls when width or scaled text needs more space.
-                        final compact =
-                            constraints.maxWidth < 380 ||
-                            MediaQuery.textScalerOf(context).scale(14) > 16.8;
-                        final title = Text(
-                          'Captured bytes',
-                          style: CupertinoTheme.of(context).textTheme.textStyle
-                              .copyWith(fontWeight: FontWeight.w600),
-                        );
-                        final control = CupertinoSlidingSegmentedControl<bool>(
-                          groupValue: _ascii,
-                          children: const {
-                            false: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 8),
-                              child: Text('Hex'),
-                            ),
-                            true: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 8),
-                              child: Text('ASCII'),
-                            ),
-                          },
-                          onValueChanged: (value) {
-                            if (value != null) setState(() => _ascii = value);
-                          },
-                        );
-                        return compact
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  title,
-                                  Align(
-                                    alignment: Alignment.centerRight,
-                                    child: control,
-                                  ),
-                                ],
-                              )
-                            : Row(
-                                children: [
-                                  Expanded(child: title),
-                                  control,
-                                ],
-                              );
-                      },
-                    ),
-                    const SizedBox(height: 6),
-                    _BytesView(bytes: widget.record.bytes, ascii: _ascii),
-                  ],
-                ),
+                      final control = _isAndroid(context)
+                          ? material.SegmentedButton<bool>(
+                              segments: const [
+                                material.ButtonSegment(
+                                  value: false,
+                                  label: Text('Hex'),
+                                ),
+                                material.ButtonSegment(
+                                  value: true,
+                                  label: Text('ASCII'),
+                                ),
+                              ],
+                              selected: {_ascii},
+                              onSelectionChanged: (value) =>
+                                  setState(() => _ascii = value.first),
+                            )
+                          : CupertinoSlidingSegmentedControl<bool>(
+                              groupValue: _ascii,
+                              children: const {
+                                false: Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text('Hex'),
+                                ),
+                                true: Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text('ASCII'),
+                                ),
+                              },
+                              onValueChanged: (value) {
+                                if (value != null)
+                                  setState(() => _ascii = value);
+                              },
+                            );
+                      return compact
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                title,
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: control,
+                                ),
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Expanded(child: title),
+                                control,
+                              ],
+                            );
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  _BytesView(bytes: widget.record.bytes, ascii: _ascii),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     ),

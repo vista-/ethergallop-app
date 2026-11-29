@@ -100,70 +100,73 @@ class _MyAppState extends State<MyApp> {
       ),
       // CupertinoTabScaffold requires a CupertinoTabBar, so CNTabBar is
       // hosted manually while PageView provides native interactive swipes.
-      home: Builder(
-        builder: (appContext) => CupertinoPageScaffold(
-          backgroundColor: CupertinoColors.systemBackground.resolveFrom(
-            appContext,
-          ),
+      home: Theme(
+        data: ThemeData(platform: TargetPlatform.iOS),
+        child: Builder(
+          builder: (appContext) => CupertinoPageScaffold(
+            backgroundColor: CupertinoColors.systemBackground.resolveFrom(
+              appContext,
+            ),
 
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Positioned.fill(
-                child: PageView(
-                  controller: _pageController,
-                  onPageChanged: (index) {
-                    if (index != _tabIndex) setState(() => _tabIndex = index);
-                  },
-                  children: [
-                    _KeepAlivePage(child: DashboardPage(client: _client)),
-                    _KeepAlivePage(
-                      child: RouteProbePage(controller: _routeController),
-                    ),
-                    _KeepAlivePage(
-                      child: CapturePage(
-                        client: _client,
-                        sessionController: _captureController,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fill(
+                  child: PageView(
+                    controller: _pageController,
+                    onPageChanged: (index) {
+                      if (index != _tabIndex) setState(() => _tabIndex = index);
+                    },
+                    children: [
+                      _KeepAlivePage(child: DashboardPage(client: _client)),
+                      _KeepAlivePage(
+                        child: RouteProbePage(controller: _routeController),
                       ),
-                    ),
-                  ],
+                      _KeepAlivePage(
+                        child: CapturePage(
+                          client: _client,
+                          sessionController: _captureController,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Positioned(
-                left: 21,
-                right: 21,
-                bottom: 0,
-                child: CNTabBar(
-                  // Keep 14pt of top headroom for the native tab bar.
-                  // height: 82,
-                  iconSize: 18,
-                  labelFontSize: 10,
-                  split: true,
-                  rightCount: 1,
-                  items: [
-                    CNTabBarItem(
-                      label: 'Status',
-                      icon: CNSymbol('gauge.with.dots.needle.67percent'),
-                    ),
-                    CNTabBarItem(
-                      label: 'Route',
-                      icon: CNSymbol('point.3.connected.trianglepath.dotted'),
-                    ),
-                    CNTabBarItem(
-                      label: 'Capture',
-                      icon: CNSymbol('list.bullet.rectangle'),
-                    ),
-                    CNTabBarItem(
-                      icon: CNSymbol('square.and.arrow.up'),
-                      semanticLabel: 'Share report',
-                      onPressed: () => _showShareOptions(appContext),
-                    ),
-                  ],
-                  currentIndex: _tabIndex,
-                  onTap: _selectTab,
+                Positioned(
+                  left: 21,
+                  right: 21,
+                  bottom: 0,
+                  child: CNTabBar(
+                    // Keep 14pt of top headroom for the native tab bar.
+                    // height: 82,
+                    iconSize: 18,
+                    labelFontSize: 10,
+                    split: true,
+                    rightCount: 1,
+                    items: [
+                      CNTabBarItem(
+                        label: 'Status',
+                        icon: CNSymbol('gauge.with.dots.needle.67percent'),
+                      ),
+                      CNTabBarItem(
+                        label: 'Route',
+                        icon: CNSymbol('point.3.connected.trianglepath.dotted'),
+                      ),
+                      CNTabBarItem(
+                        label: 'Capture',
+                        icon: CNSymbol('list.bullet.rectangle'),
+                      ),
+                      CNTabBarItem(
+                        icon: CNSymbol('square.and.arrow.up'),
+                        semanticLabel: 'Share report',
+                        onPressed: () => _showShareOptions(appContext),
+                      ),
+                    ],
+                    currentIndex: _tabIndex,
+                    onTap: _selectTab,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

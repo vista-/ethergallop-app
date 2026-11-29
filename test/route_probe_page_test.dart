@@ -1,5 +1,5 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart' show ContinuousRectangleBorder;
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
@@ -108,7 +108,12 @@ void main() {
       final controller = RouteProbeController(_Client());
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        CupertinoApp(home: RouteProbePage(controller: controller)),
+        CupertinoApp(
+          home: Theme(
+            data: ThemeData(platform: TargetPlatform.iOS),
+            child: RouteProbePage(controller: controller),
+          ),
+        ),
       );
 
       final segmented = tester.widget<CNSegmentedControl>(
@@ -161,7 +166,12 @@ void main() {
     final controller = RouteProbeController(_Client());
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      CupertinoApp(home: RouteProbePage(controller: controller)),
+      CupertinoApp(
+        home: Theme(
+          data: ThemeData(platform: TargetPlatform.iOS),
+          child: RouteProbePage(controller: controller),
+        ),
+      ),
     );
 
     expect(controller.cliReport, isEmpty);
@@ -183,7 +193,12 @@ void main() {
     final controller = RouteProbeController(client);
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      CupertinoApp(home: RouteProbePage(controller: controller)),
+      CupertinoApp(
+        home: Theme(
+          data: ThemeData(platform: TargetPlatform.iOS),
+          child: RouteProbePage(controller: controller),
+        ),
+      ),
     );
     await tester.tap(find.text('Start MTR'));
     await tester.pump();

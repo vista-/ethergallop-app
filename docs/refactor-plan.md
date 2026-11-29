@@ -145,7 +145,8 @@ Do not edit the three pre-existing handover changes.
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Complete |
 | R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Complete after public API audit |
 | R8a | Add a Material app shell on Android. | Platform widget tests pass. iOS shell stays stable. | Complete |
-| R8b | Add Material views for Status, Route, and Capture. | Feature tests pass on Android and iOS. | Ready after R8a |
+| R8b1 | Add Material controls for Status, Route, and Capture. | Feature tests pass on Android and iOS. | Complete |
+| R8b2 | Review Android colors, typography, spacing, and scroll behavior. | Android views use Material theme values. Narrow view tests pass. | Ready |
 | R8c1 | Declare Android Bluetooth permissions. | Manifest parses and matches plugin and Android guidance. | Complete |
 | R8c2 | Add an Android runtime permission request flow. | Permission states work on an Android device. | Ready |
 | R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets app ID and signing. | Device and owner work needed |
@@ -211,6 +212,7 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Recorded the source map and change risks after the baseline review.
 - 2026-11-29: Reviewed source and test folders. Added staged moves by feature and owner.
 - 2026-11-29: Added a Material Android shell and share UI. All 140 tests pass. Feature pages still need Material controls.
+- 2026-11-29: Added Material feature controls and narrow Route coverage. All 145 tests pass. Android style review remains.
 - 2026-11-29: Added capture, report, and export API comments. Reviewed the comments against current behavior.
 - 2026-11-29: Extracted route statistics and CLI formatting. An exact-output test and all 116 tests pass.
 - 2026-11-29: Moved route sequencing into an app-owned controller. Removed the route page `GlobalKey`.

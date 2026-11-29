@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' as material;
 
 import 'capture.dart';
 import 'ethergallop_ble_client.dart';
@@ -48,7 +49,11 @@ class ConnectionPanel extends StatelessWidget {
           Row(
             children: [
               Icon(
-                connected
+                dashboardUsesMaterial(context)
+                    ? connected
+                          ? material.Icons.wifi
+                          : material.Icons.bluetooth
+                    : connected
                     ? CupertinoIcons.dot_radiowaves_left_right
                     : CupertinoIcons.bluetooth,
                 color: color,
@@ -58,18 +63,18 @@ class ConnectionPanel extends StatelessWidget {
               Expanded(
                 child: Text(
                   statusText,
-                  style: CupertinoTheme.of(context).textTheme.navTitleTextStyle,
+                  style: dashboardTitleTextStyle(context),
                 ),
               ),
               if (connecting || reconnecting || scanning)
-                const CupertinoActivityIndicator(),
+                dashboardProgressIndicator(context),
             ],
           ),
           if (scanning) ...[
             const SizedBox(height: 8),
             Text(
               'Keep the tester nearby and powered on.',
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              style: dashboardBodyTextStyle(context).copyWith(
                 color: CupertinoColors.secondaryLabel.resolveFrom(context),
               ),
             ),
@@ -78,7 +83,7 @@ class ConnectionPanel extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'Will retry automatically.',
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              style: dashboardBodyTextStyle(context).copyWith(
                 color: CupertinoColors.secondaryLabel.resolveFrom(context),
               ),
             ),
@@ -86,33 +91,39 @@ class ConnectionPanel extends StatelessWidget {
           if (client.devices.isNotEmpty) ...[
             const SizedBox(height: 12),
             for (final device in client.devices)
-              // Intentionally still CupertinoButton: CNButton only takes a
-              // label/icon, not an arbitrary child like this multi-part row.
-              CupertinoButton(
+              DashboardActionButton(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 onPressed: () => unawaited(client.connect(device)),
                 child: Row(
                   children: [
-                    const Icon(CupertinoIcons.dot_radiowaves_left_right),
+                    Icon(
+                      dashboardUsesMaterial(context)
+                          ? material.Icons.wifi
+                          : CupertinoIcons.dot_radiowaves_left_right,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         device.name,
                         textAlign: TextAlign.left,
-                        style: CupertinoTheme.of(context).textTheme.textStyle,
+                        style: dashboardBodyTextStyle(context),
                       ),
                     ),
                     Text(
                       '${device.rssi} dBm',
-                      style: CupertinoTheme.of(context).textTheme.textStyle
-                          .copyWith(
-                            color: CupertinoColors.secondaryLabel.resolveFrom(
-                              context,
-                            ),
-                          ),
+                      style: dashboardBodyTextStyle(context).copyWith(
+                        color: CupertinoColors.secondaryLabel.resolveFrom(
+                          context,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 8),
-                    const Icon(CupertinoIcons.chevron_right, size: 16),
+                    Icon(
+                      dashboardUsesMaterial(context)
+                          ? material.Icons.chevron_right
+                          : CupertinoIcons.chevron_right,
+                      size: 16,
+                    ),
                   ],
                 ),
               ),
@@ -121,8 +132,8 @@ class ConnectionPanel extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: DashboardButtonClip(
-              child: CupertinoButton.filled(
-                borderRadius: BorderRadius.zero,
+              child: DashboardActionButton(
+                filled: true,
                 onPressed: connecting
                     ? null
                     : scanning
@@ -202,19 +213,18 @@ class EthernetPanel extends StatelessWidget {
               padding: const EdgeInsets.only(left: 24, bottom: 4),
               child: Row(
                 children: [
-                  const CupertinoActivityIndicator(),
+                  dashboardProgressIndicator(context),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Updating connectivity',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: CupertinoTheme.of(context).textTheme.textStyle
-                          .copyWith(
-                            color: CupertinoColors.secondaryLabel.resolveFrom(
-                              context,
-                            ),
-                          ),
+                      style: dashboardBodyTextStyle(context).copyWith(
+                        color: CupertinoColors.secondaryLabel.resolveFrom(
+                          context,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -238,9 +248,8 @@ class EthernetPanel extends StatelessWidget {
         children: [
           Expanded(
             child: DashboardButtonClip(
-              child: CupertinoButton(
+              child: DashboardActionButton(
                 padding: const EdgeInsets.symmetric(vertical: 11),
-                borderRadius: BorderRadius.zero,
                 color: const Color(0xFFB45309),
                 onPressed:
                     client.status == DeviceStatus.connected &&
@@ -250,7 +259,7 @@ class EthernetPanel extends StatelessWidget {
                     : null,
                 child: Text(
                   'Flush Address',
-                  style: CupertinoTheme.of(context).textTheme.textStyle
+                  style: dashboardBodyTextStyle(context)
                       .copyWith(color: CupertinoColors.white),
                 ),
               ),
@@ -259,9 +268,8 @@ class EthernetPanel extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: DashboardButtonClip(
-              child: CupertinoButton(
+              child: DashboardActionButton(
                 padding: const EdgeInsets.symmetric(vertical: 11),
-                borderRadius: BorderRadius.zero,
                 color: linkUp
                     ? const Color(0xFFB42318)
                     : CupertinoColors.activeBlue.resolveFrom(context),
@@ -377,8 +385,7 @@ class _RawDhcpOptionsState extends State<_RawDhcpOptions> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Left as CupertinoButton: custom Row child (label + chevron).
-        CupertinoButton(
+        DashboardActionButton(
           padding: const EdgeInsets.symmetric(vertical: 8),
           onPressed: () => setState(() => _expanded = !_expanded),
           child: Row(
@@ -386,11 +393,15 @@ class _RawDhcpOptionsState extends State<_RawDhcpOptions> {
               Expanded(
                 child: Text(
                   'Raw DHCP options (${uniqueOptions.length})',
-                  style: CupertinoTheme.of(context).textTheme.textStyle,
+                  style: dashboardBodyTextStyle(context),
                 ),
               ),
               Icon(
-                _expanded
+                dashboardUsesMaterial(context)
+                    ? _expanded
+                          ? material.Icons.expand_less
+                          : material.Icons.expand_more
+                    : _expanded
                     ? CupertinoIcons.chevron_up
                     : CupertinoIcons.chevron_down,
                 size: 16,
@@ -466,7 +477,7 @@ class _DhcpOptionRow extends StatelessWidget {
             _dhcpOptionTitle(item),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: CupertinoTheme.of(context).textTheme.textStyle,
+            style: dashboardBodyTextStyle(context),
           ),
         ),
         if (details.isNotEmpty)

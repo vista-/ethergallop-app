@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart' show ContinuousRectangleBorder;
+import 'package:flutter/material.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'route_probe_controller.dart';
@@ -27,6 +27,8 @@ class _RouteProbePageState extends State<RouteProbePage> {
   _Destination _destination = _Destination.gateway;
 
   RouteProbeController get _controller => widget.controller;
+
+  bool get _useMaterial => Theme.of(context).platform == TargetPlatform.android;
 
   @override
   void initState() {
@@ -105,16 +107,33 @@ class _RouteProbePageState extends State<RouteProbePage> {
                 ],
                 if (_destination == _Destination.custom) ...[
                   const SizedBox(height: 12),
-                  CupertinoTextField(
-                    controller: _customHostController,
-                    enabled:
-                        !_controller.pingRunning && !_controller.mtrRunning,
-                    placeholder: 'IPv4 address or DNS hostname',
-                    keyboardType: TextInputType.url,
-                    autocorrect: false,
-                    maxLength: 253,
-                    onChanged: (_) => setState(() {}),
-                  ),
+                  _useMaterial
+                      ? TextField(
+                          controller: _customHostController,
+                          enabled:
+                              !_controller.pingRunning &&
+                              !_controller.mtrRunning,
+                          decoration: const InputDecoration(
+                            labelText: 'IPv4 address or DNS hostname',
+                            border: OutlineInputBorder(),
+                            counterText: '',
+                          ),
+                          keyboardType: TextInputType.url,
+                          autocorrect: false,
+                          maxLength: 253,
+                          onChanged: (_) => setState(() {}),
+                        )
+                      : CupertinoTextField(
+                          controller: _customHostController,
+                          enabled:
+                              !_controller.pingRunning &&
+                              !_controller.mtrRunning,
+                          placeholder: 'IPv4 address or DNS hostname',
+                          keyboardType: TextInputType.url,
+                          autocorrect: false,
+                          maxLength: 253,
+                          onChanged: (_) => setState(() {}),
+                        ),
                 ],
                 if (_destination == _Destination.gateway &&
                     selectedHost == null) ...[
@@ -205,6 +224,21 @@ class _RouteProbePageState extends State<RouteProbePage> {
 
   Widget _destinationPicker() {
     final enabled = !_controller.pingRunning && !_controller.mtrRunning;
+    if (_useMaterial) {
+      return SegmentedButton<_Destination>(
+        segments: const [
+          ButtonSegment(value: _Destination.gateway, label: Text('Gateway')),
+          ButtonSegment(value: _Destination.cloudflare, label: Text('1.1.1.1')),
+          ButtonSegment(value: _Destination.google, label: Text('google.com')),
+          ButtonSegment(value: _Destination.custom, label: Text('Custom')),
+        ],
+        selected: {_destination},
+        showSelectedIcon: false,
+        onSelectionChanged: enabled
+            ? (selected) => setState(() => _destination = selected.first)
+            : null,
+      );
+    }
     return CNSegmentedControl(
       labels: const ['Gateway', '1.1.1.1', 'google.com', 'Custom'],
       selectedIndex: _destination.index,
@@ -357,6 +391,12 @@ class _RouteActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (Theme.of(context).platform == TargetPlatform.android) {
+      return SizedBox(
+        height: 48,
+        child: FilledButton(onPressed: onPressed, child: Text(label)),
+      );
+    }
     final enabled = onPressed != null;
     return Semantics(
       button: true,
@@ -406,6 +446,28 @@ class _ProbePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (Theme.of(context).platform == TargetPlatform.android) {
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(_symbolIcon(symbol), size: 18),
+                  const SizedBox(width: 8),
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                ],
+              ),
+              const SizedBox(height: 12),
+              child,
+            ],
+          ),
+        ),
+      );
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         color: CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
@@ -448,16 +510,30 @@ class _HintText extends StatelessWidget {
   final bool isError;
 
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-      fontSize: 13,
-      color: isError
-          ? CupertinoColors.systemRed.resolveFrom(context)
-          : CupertinoColors.secondaryLabel.resolveFrom(context),
-    ),
-  );
+  Widget build(BuildContext context) {
+    if (Theme.of(context).platform == TargetPlatform.android) {
+      return Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: isError ? Theme.of(context).colorScheme.error : null,
+        ),
+      );
+    }
+    return Text(
+      text,
+      style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+        fontSize: 13,
+        color: isError
+            ? CupertinoColors.systemRed.resolveFrom(context)
+            : CupertinoColors.secondaryLabel.resolveFrom(context),
+      ),
+    );
+  }
 }
+
+// Map page symbols to familiar Android Material icons.
+IconData _symbolIcon(String symbol) =>
+    symbol.startsWith('point.') ? Icons.alt_route : Icons.swap_calls;
 
 String _formatMs(double? value) =>
     value == null ? '*' : value.toStringAsFixed(1);

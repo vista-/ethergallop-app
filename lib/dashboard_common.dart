@@ -1,7 +1,110 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' as material;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'ipv6_format.dart';
+
+/// Returns true when the dashboard runs on Android.
+bool dashboardUsesMaterial(BuildContext context) =>
+    material.Theme.of(context).platform == TargetPlatform.android &&
+    context.findAncestorWidgetOfExactType<CupertinoApp>() == null;
+
+/// Returns the dashboard body style for the current platform.
+TextStyle dashboardBodyTextStyle(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).textTheme.bodyMedium ?? const TextStyle()
+    : CupertinoTheme.of(context).textTheme.textStyle;
+
+/// Returns the dashboard title style for the current platform.
+TextStyle dashboardTitleTextStyle(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? material.Theme.of(context).textTheme.titleMedium ?? const TextStyle()
+    : CupertinoTheme.of(context).textTheme.navTitleTextStyle;
+
+/// Shows a progress indicator for the current platform.
+Widget dashboardProgressIndicator(BuildContext context, {double radius = 10}) =>
+    dashboardUsesMaterial(context)
+    ? SizedBox.square(
+        dimension: radius * 2,
+        child: const material.CircularProgressIndicator(strokeWidth: 2),
+      )
+    : CupertinoActivityIndicator(radius: radius);
+
+/// Shows a dashboard action using the current platform's button style.
+class DashboardActionButton extends StatelessWidget {
+  /// Creates an action button with [child].
+  const DashboardActionButton({
+    super.key,
+    required this.onPressed,
+    required this.child,
+    this.filled = false,
+    this.color,
+    this.padding,
+    this.minSize,
+  });
+
+  /// Action to run when the button is pressed.
+  final VoidCallback? onPressed;
+
+  /// Button content.
+  final Widget child;
+
+  /// True when the button has a filled background.
+  final bool filled;
+
+  /// Optional button background color.
+  final Color? color;
+
+  /// Optional button padding.
+  final EdgeInsetsGeometry? padding;
+
+  /// Minimum button height on iOS.
+  final double? minSize;
+
+  @override
+  Widget build(BuildContext context) {
+    if (dashboardUsesMaterial(context)) {
+      final style = material.ButtonStyle(
+        padding: material.WidgetStatePropertyAll(
+          padding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        ),
+        backgroundColor: color == null
+            ? null
+            : material.WidgetStatePropertyAll(color),
+        foregroundColor: color == null
+            ? null
+            : const material.WidgetStatePropertyAll(CupertinoColors.white),
+      );
+      return filled
+          ? material.FilledButton(
+              onPressed: onPressed,
+              style: style,
+              child: child,
+            )
+          : material.TextButton(
+              onPressed: onPressed,
+              style: style,
+              child: child,
+            );
+    }
+    return filled
+        ? CupertinoButton.filled(
+            onPressed: onPressed,
+            padding: padding,
+            minSize: minSize,
+            borderRadius: BorderRadius.zero,
+            child: child,
+          )
+        : CupertinoButton(
+            onPressed: onPressed,
+            padding: padding,
+            minSize: minSize,
+            borderRadius: color == null ? null : BorderRadius.zero,
+            color: color,
+            child: child,
+          );
+  }
+}
 
 /// Shows a dashboard section with optional detail and action areas.
 class DashboardPanel extends StatelessWidget {
@@ -39,12 +142,15 @@ class DashboardPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = CupertinoTheme.of(context);
+    final android = dashboardUsesMaterial(context);
+    final titleStyle = dashboardTitleTextStyle(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
-          context,
-        ),
+        color: android
+            ? material.Theme.of(context).colorScheme.surfaceContainerLow
+            : CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
+                context,
+              ),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Stack(
@@ -55,7 +161,7 @@ class DashboardPanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (title != null && expanded != null) ...[
-                  CupertinoButton(
+                  DashboardActionButton(
                     padding: EdgeInsets.zero,
                     minSize: 0,
                     onPressed: onToggle,
@@ -65,23 +171,22 @@ class DashboardPanel extends StatelessWidget {
                         Row(
                           children: [
                             if (symbol != null) ...[
-                              CNIcon(
-                                symbol: CNSymbol(symbol!),
-                                size: 18,
-                                color: CupertinoColors.secondaryLabel
-                                    .resolveFrom(context),
-                              ),
+                              _DashboardSectionIcon(symbol: symbol!),
                               const SizedBox(width: 8),
                             ],
                             Expanded(
                               child: Text(
                                 title!,
-                                style: colors.textTheme.navTitleTextStyle,
+                                style: titleStyle,
                                 textAlign: TextAlign.left,
                               ),
                             ),
                             Icon(
-                              expanded!
+                              android
+                                  ? expanded!
+                                        ? material.Icons.expand_less
+                                        : material.Icons.expand_more
+                                  : expanded!
                                   ? CupertinoIcons.chevron_up
                                   : CupertinoIcons.chevron_down,
                               size: 16,
@@ -104,16 +209,10 @@ class DashboardPanel extends StatelessWidget {
                   Row(
                     children: [
                       if (symbol != null) ...[
-                        CNIcon(
-                          symbol: CNSymbol(symbol!),
-                          size: 18,
-                          color: CupertinoColors.secondaryLabel.resolveFrom(
-                            context,
-                          ),
-                        ),
+                        _DashboardSectionIcon(symbol: symbol!),
                         const SizedBox(width: 8),
                       ],
-                      Text(title!, style: colors.textTheme.navTitleTextStyle),
+                      Text(title!, style: titleStyle),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -166,6 +265,35 @@ class DashboardPanel extends StatelessWidget {
   }
 }
 
+class _DashboardSectionIcon extends StatelessWidget {
+  const _DashboardSectionIcon({required this.symbol});
+
+  final String symbol;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!dashboardUsesMaterial(context)) {
+      return CNIcon(
+        symbol: CNSymbol(symbol),
+        size: 18,
+        color: CupertinoColors.secondaryLabel.resolveFrom(context),
+      );
+    }
+    final icon = switch (symbol) {
+      'network' => material.Icons.network_check,
+      'gauge.open.with.lines.needle.67percent.and.arrowtriangle' =>
+        material.Icons.speed,
+      'rectangle.connected.to.line.below' => material.Icons.lan,
+      _ => material.Icons.info_outline,
+    };
+    return Icon(
+      icon,
+      size: 18,
+      color: material.Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+  }
+}
+
 /// Aligns a dashboard label with its value.
 class DashboardDataRow extends StatelessWidget {
   /// Creates a row that shows [label] and [value].
@@ -186,7 +314,7 @@ class DashboardDataRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = CupertinoTheme.of(context).textTheme.textStyle;
+    final style = dashboardBodyTextStyle(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -247,9 +375,9 @@ class DashboardEmptyDetail extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Text(
         text,
-        style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-          color: CupertinoColors.secondaryLabel.resolveFrom(context),
-        ),
+        style: dashboardBodyTextStyle(
+          context,
+        ).copyWith(color: CupertinoColors.secondaryLabel.resolveFrom(context)),
       ),
     );
   }

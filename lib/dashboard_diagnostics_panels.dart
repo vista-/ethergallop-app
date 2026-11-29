@@ -59,8 +59,8 @@ class DiagnosticsPanel extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: DashboardButtonClip(
-              child: CupertinoButton.filled(
-                borderRadius: BorderRadius.zero,
+              child: DashboardActionButton(
+                filled: true,
                 onPressed:
                     client.status == DeviceStatus.connected &&
                         report?.linkUp == true &&
@@ -68,10 +68,10 @@ class DiagnosticsPanel extends StatelessWidget {
                     ? () => unawaited(client.runDiagnostics())
                     : null,
                 child: client.diagnosticsRequested
-                    ? const Row(
+                    ? Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          CupertinoActivityIndicator(radius: 8),
+                          dashboardProgressIndicator(context, radius: 8),
                           SizedBox(width: 8),
                           Flexible(
                             child: Text(
@@ -228,14 +228,11 @@ class _PingRow extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  label,
-                  style: CupertinoTheme.of(context).textTheme.textStyle,
-                ),
+                child: Text(label, style: dashboardBodyTextStyle(context)),
               ),
               Text(
                 '$received/$sent',
-                style: CupertinoTheme.of(context).textTheme.textStyle
+                style: dashboardBodyTextStyle(context)
                     .copyWith(color: color, fontWeight: FontWeight.w600),
               ),
             ],
@@ -285,7 +282,7 @@ class _TcpRow extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              style: dashboardBodyTextStyle(context).copyWith(
                 color: CupertinoColors.secondaryLabel.resolveFrom(context),
               ),
             ),
@@ -299,7 +296,7 @@ class _TcpRow extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              style: dashboardBodyTextStyle(context).copyWith(
                 color: ran
                     ? (ok
                           ? CupertinoColors.systemGreen.resolveFrom(context)
@@ -323,7 +320,7 @@ class _TcpSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final ran = result is Map<String, dynamic> && result['ran'] == true;
     final ok = ran && result['ok'] == true;
-    final style = CupertinoTheme.of(context).textTheme.textStyle;
+    final style = dashboardBodyTextStyle(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -384,10 +381,7 @@ class _StunRow extends StatelessWidget {
         if (showTitle)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(
-              'STUN',
-              style: CupertinoTheme.of(context).textTheme.textStyle,
-            ),
+            child: Text('STUN', style: dashboardBodyTextStyle(context)),
           ),
         Semantics(
           label:
@@ -436,7 +430,7 @@ class _StunPacketsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = CupertinoTheme.of(context).textTheme.textStyle;
+    final style = dashboardBodyTextStyle(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -551,7 +545,7 @@ class _PingSummaryRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              style: dashboardBodyTextStyle(context).copyWith(
                 color: CupertinoColors.secondaryLabel.resolveFrom(context),
               ),
             ),
@@ -561,8 +555,7 @@ class _PingSummaryRow extends StatelessWidget {
             child: Text(
               status,
               textAlign: TextAlign.right,
-              style: CupertinoTheme.of(context).textTheme.textStyle
-                  .copyWith(color: color),
+              style: dashboardBodyTextStyle(context).copyWith(color: color),
             ),
           ),
           const SizedBox(width: 12),
@@ -571,7 +564,7 @@ class _PingSummaryRow extends StatelessWidget {
             child: Text(
               latency,
               textAlign: TextAlign.right,
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              style: dashboardBodyTextStyle(context).copyWith(
                 color: ran && received > 0
                     ? CupertinoColors.systemGreen.resolveFrom(context)
                     : null,
@@ -601,7 +594,7 @@ class _StunSummary extends StatelessWidget {
           Expanded(
             child: Text(
               'Loss',
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              style: dashboardBodyTextStyle(context).copyWith(
                 color: CupertinoColors.secondaryLabel.resolveFrom(context),
               ),
             ),
@@ -629,10 +622,9 @@ class _StunSummary extends StatelessWidget {
                     child: Text(
                       '${_percent(result['lossPct'])}%',
                       textAlign: TextAlign.right,
-                      style: CupertinoTheme.of(context).textTheme.textStyle
-                          .copyWith(
-                            color: _lossColor(context, result['lossPct']),
-                          ),
+                      style: dashboardBodyTextStyle(
+                        context,
+                      ).copyWith(color: _lossColor(context, result['lossPct'])),
                     ),
                   ),
                 ],
@@ -641,7 +633,7 @@ class _StunSummary extends StatelessWidget {
           else
             Text(
               'Not run',
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+              style: dashboardBodyTextStyle(context).copyWith(
                 color: CupertinoColors.secondaryLabel.resolveFrom(context),
               ),
             ),
@@ -663,7 +655,7 @@ class _DetailSectionTitle extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Text(
         title,
-        style: CupertinoTheme.of(context).textTheme.textStyle
+        style: dashboardBodyTextStyle(context)
             .copyWith(fontWeight: FontWeight.w600),
       ),
     ),

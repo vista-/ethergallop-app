@@ -135,7 +135,7 @@ class _ErrorBanner extends StatelessWidget {
     return DashboardPanel(
       child: Text(
         message,
-        style: CupertinoTheme.of(context).textTheme.textStyle
+        style: dashboardBodyTextStyle(context)
             .copyWith(color: CupertinoColors.systemRed.resolveFrom(context)),
       ),
     );
