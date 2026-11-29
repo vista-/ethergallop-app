@@ -145,7 +145,8 @@ Do not edit the three pre-existing handover changes.
 | R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Complete after public API audit |
 | R8a | Add a Material app shell on Android. | Platform widget tests pass. iOS shell stays stable. | Ready |
 | R8b | Add Material views for Status, Route, and Capture. | Feature tests pass on Android and iOS. | Ready after R8a |
-| R8c | Add Android Bluetooth permissions and runtime request flow. | Permission states work on an Android device. | Ready after R8b |
+| R8c1 | Declare Android Bluetooth permissions. | Manifest parses and matches plugin and Android guidance. | Complete |
+| R8c2 | Add an Android runtime permission request flow. | Permission states work on an Android device. | Ready |
 | R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets app ID and signing. | Device and owner work needed |
 
 ## Verification for each chunk
@@ -175,6 +176,8 @@ The application ID uses `com.example.ethergallop`. The release build uses a debu
 Confirm the application ID and signing owner before a release build.
 The [native control package metadata](https://pub.dev/api/packages/cupertino_native_better/versions/2.14.0) declares iOS and macOS plugins only.
 Check each control's Dart fallback before the Android view is selected.
+The manifest follows [Android Bluetooth guidance](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions) and the [BLE plugin setup](https://pub.dev/packages/flutter_reactive_ble).
+The app does not derive location from tester scan results.
 
 1. Use Material controls on Android. Keep feature controllers independent of platform views.
 2. Check each native Cupertino control on Android. Replace controls that do not work there.
@@ -215,3 +218,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Audited the public Dart API. Documented capture and route fields and corrected a transfer contract.
 - 2026-11-29: Checked native control platform metadata. Android needs a fallback review.
 - 2026-11-29: Recorded Material for Android and ChangeNotifier for shared state.
+- 2026-11-29: Added Android scan, connect, and legacy Bluetooth permission declarations.
