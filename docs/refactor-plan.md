@@ -206,3 +206,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Moved connection, Ethernet, and shared dashboard widgets. All 137 tests pass.
 - 2026-11-29: Moved diagnostics and LLDP panels. All 137 tests pass.
 - 2026-11-29: Moved shared dashboard views and formatters into one common file. All 137 tests pass.
+- 2026-11-29: Documented client state values and capture counters at the public interface.

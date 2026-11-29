@@ -37,8 +37,13 @@ class DeviceCandidate {
     required this.rssi,
   });
 
+  /// Bluetooth ID used to connect to this tester.
   final String id;
+
+  /// Name that the tester advertises.
   final String name;
+
+  /// Received signal strength in dBm.
   final int rssi;
 }
 
@@ -46,12 +51,25 @@ class DeviceCandidate {
 ///
 /// Implementations notify listeners when visible state changes.
 abstract class EtherGallopClient extends ChangeNotifier {
+  /// Current tester connection step.
   DeviceStatus get status;
+
+  /// Current Bluetooth adapter state.
   BleStatus get bluetoothStatus;
+
+  /// Last known tester name, if one is available.
   String? get deviceName;
+
+  /// Testers found by the current scan.
   List<DeviceCandidate> get devices;
+
+  /// Latest report from the current connection.
   EtherGallopReport? get report;
+
+  /// Current client error or connection warning.
   String? get errorMessage;
+
+  /// True while a diagnostics request waits for a result.
   bool get diagnosticsRequested;
 
   /// Starts Bluetooth status monitoring and restores the saved tester.
@@ -83,17 +101,41 @@ abstract class EtherGallopClient extends ChangeNotifier {
 
   /// Enables or disables the tester's network link.
   Future<bool> setLinkEnabled(bool enabled);
+
+  /// True while a link or address command is in progress.
   bool get connectivityActionBusy;
+
+  /// True when the tester exposes capture characteristics.
   bool get captureSupported;
+
+  /// True while a capture start or stop command is in progress.
   bool get captureBusy;
+
+  /// Latest capture status, if one has been read.
   CaptureStatus? get captureStatus;
+
+  /// Local capture records in arrival order.
   List<CaptureRecord> get captureRecords;
+
+  /// Timestamp of the first record added since the last row clear.
   int? get captureFirstTimestampUs;
+
+  /// Current capture error, if one is available.
   String? get captureError;
+
+  /// Count of records removed by the local record limit.
   int get captureEvicted;
+
+  /// Count of incomplete batches that the client discarded.
   int get captureDiscardedBatches;
+
+  /// Count of batches with invalid structure.
   int get captureMalformedBatches;
+
+  /// Count of missing capture batch sequence numbers.
   int get captureBatchGaps;
+
+  /// Count of missing capture record sequence numbers.
   int get captureRecordGaps;
 
   /// Starts a capture session when the tester supports capture.
