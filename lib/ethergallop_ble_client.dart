@@ -746,6 +746,7 @@ class EtherGallopBleClient extends EtherGallopClient {
         _status != DeviceStatus.connected) {
       return;
     }
+    // A fresh read separates this connection's report from prior notifications.
     _reportSnapshotReady = true;
     _trace('snapshot[$generation]: read returned ${value.length} bytes');
     await _consumeReportValue(value, deviceId: id, generation: generation);
@@ -957,6 +958,7 @@ class EtherGallopBleClient extends EtherGallopClient {
             value: utf8.encode('capture_start'),
           )
           .timeout(const Duration(seconds: 5));
+      // A later stop or reconnect makes this start result invalid.
       if (generation != _connectionGeneration ||
           operation != _captureOperation) {
         return false;
@@ -1183,6 +1185,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     }
     final records = _captureStore.reassembler.add(bytes);
     if (_captureAwaitingStartStatus) {
+      // Retain early packets until status confirms their session ID.
       _captureProvisionalRecords.addAll(
         records.map((record) => (sessionId: sessionId, record: record)),
       );

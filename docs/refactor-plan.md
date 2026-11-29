@@ -179,3 +179,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Moved connectivity progress and its timeout into a dashboard controller.
 - 2026-11-29: Documented the BLE client interface and its command contracts.
 - 2026-11-29: Added typed DHCP gateway and route activity reads. Raw sections remain available.
+- 2026-11-29: Documented BLE snapshot, start operation, and provisional packet guards.
