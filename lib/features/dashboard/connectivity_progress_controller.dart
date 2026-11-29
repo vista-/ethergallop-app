@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'ethergallop_ble_client.dart';
+import 'package:ethergallop/ethergallop_ble_client.dart';
 
 /// Tracks the bounded wait for the tester's connectivity report.
 class ConnectivityProgressController extends ChangeNotifier {

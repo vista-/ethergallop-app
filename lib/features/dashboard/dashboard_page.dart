@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 
-import 'ethergallop_ble_client.dart';
-import 'connectivity_progress_controller.dart';
-import 'dashboard_connectivity_panels.dart';
-import 'dashboard_common.dart';
-import 'dashboard_diagnostics_panels.dart';
+import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/features/dashboard/connectivity_progress_controller.dart';
+import 'package:ethergallop/features/dashboard/dashboard_connectivity_panels.dart';
+import 'package:ethergallop/features/dashboard/dashboard_common.dart';
+import 'package:ethergallop/features/dashboard/dashboard_diagnostics_panels.dart';
 
 /// Displays tester connectivity, diagnostics, LLDP, and connection controls.
 class DashboardPage extends StatefulWidget {

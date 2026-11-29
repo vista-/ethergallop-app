@@ -1,4 +1,4 @@
-import 'package:ethergallop/dashboard_page.dart';
+import 'package:ethergallop/features/dashboard/dashboard_page.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
 import 'package:flutter/cupertino.dart';

@@ -1,7 +1,7 @@
 import 'package:ethergallop/capture.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
-import 'package:ethergallop/main.dart';
+import 'package:ethergallop/app/main.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';

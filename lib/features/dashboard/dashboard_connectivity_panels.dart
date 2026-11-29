@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' as material;
 
-import 'capture.dart';
-import 'ethergallop_ble_client.dart';
-import 'ethergallop_report.dart';
-import 'dashboard_common.dart';
+import 'package:ethergallop/capture.dart';
+import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/ethergallop_report.dart';
+import 'package:ethergallop/features/dashboard/dashboard_common.dart';
 
 /// Shows tester status and available connection actions.
 class ConnectionPanel extends StatelessWidget {

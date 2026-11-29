@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 
-import 'dashboard_common.dart';
-import 'ethergallop_ble_client.dart';
-import 'ethergallop_report.dart';
+import 'package:ethergallop/features/dashboard/dashboard_common.dart';
+import 'package:ethergallop/ethergallop_ble_client.dart';
+import 'package:ethergallop/ethergallop_report.dart';
 
 /// Shows network diagnostics and their report details.
 class DiagnosticsPanel extends StatelessWidget {
