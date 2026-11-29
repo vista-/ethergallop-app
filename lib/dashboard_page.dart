@@ -1,13 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
 
-import 'capture.dart';
 import 'ethergallop_ble_client.dart';
 import 'ethergallop_report.dart';
 import 'connectivity_progress_controller.dart';
-import 'ipv6_format.dart';
+import 'dashboard_connectivity_panels.dart';
 
 /// Displays tester connectivity, diagnostics, LLDP, and connection controls.
 class DashboardPage extends StatefulWidget {
@@ -50,8 +48,8 @@ class _DashboardPageState extends State<DashboardPage> {
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final report = widget.client.report;
-            final connection = _ConnectionPanel(client: widget.client);
-            final ethernet = _EthernetPanel(
+            final connection = ConnectionPanel(client: widget.client);
+            final ethernet = EthernetPanel(
               client: widget.client,
               report: report,
               connectivityReportPending: _connectivityProgress.pending,
@@ -128,323 +126,6 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
-class _ConnectionPanel extends StatelessWidget {
-  const _ConnectionPanel({required this.client});
-
-  final EtherGallopClient client;
-
-  @override
-  Widget build(BuildContext context) {
-    final connected = client.status == DeviceStatus.connected;
-    final scanning = client.status == DeviceStatus.scanning;
-    final connecting = client.status == DeviceStatus.connecting;
-    final reconnecting = client.status == DeviceStatus.reconnecting;
-    final color = connected
-        ? CupertinoColors.systemGreen.resolveFrom(context)
-        : reconnecting
-        ? CupertinoColors.systemYellow.resolveFrom(context)
-        : client.status == DeviceStatus.disconnected &&
-              client.deviceName != null
-        ? CupertinoColors.systemRed.resolveFrom(context)
-        : CupertinoColors.secondaryLabel.resolveFrom(context);
-    final statusText = connected
-        ? 'Connected to ${client.deviceName ?? 'EtherGallop'}'
-        : scanning
-        ? 'Searching nearby testers'
-        : connecting
-        ? 'Connecting to ${client.deviceName ?? 'EtherGallop'}'
-        : reconnecting
-        ? 'Reconnecting to ${client.deviceName ?? 'EtherGallop'}'
-        : client.deviceName != null
-        ? 'Disconnected from ${client.deviceName}'
-        : 'No tester connected';
-
-    return _Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                connected
-                    ? CupertinoIcons.dot_radiowaves_left_right
-                    : CupertinoIcons.bluetooth,
-                color: color,
-                size: 22,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  statusText,
-                  style: CupertinoTheme.of(context).textTheme.navTitleTextStyle,
-                ),
-              ),
-              if (connecting || reconnecting || scanning)
-                const CupertinoActivityIndicator(),
-            ],
-          ),
-          if (scanning) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Keep the tester nearby and powered on.',
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
-            ),
-          ],
-          if (reconnecting) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Will retry automatically.',
-              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
-            ),
-          ],
-          if (client.devices.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            for (final device in client.devices)
-              // Intentionally still CupertinoButton: CNButton only takes a
-              // label/icon, not an arbitrary child like this multi-part row.
-              CupertinoButton(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                onPressed: () => unawaited(client.connect(device)),
-                child: Row(
-                  children: [
-                    const Icon(CupertinoIcons.dot_radiowaves_left_right),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        device.name,
-                        textAlign: TextAlign.left,
-                        style: CupertinoTheme.of(context).textTheme.textStyle,
-                      ),
-                    ),
-                    Text(
-                      '${device.rssi} dBm',
-                      style: CupertinoTheme.of(context).textTheme.textStyle
-                          .copyWith(
-                            color: CupertinoColors.secondaryLabel.resolveFrom(
-                              context,
-                            ),
-                          ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Icon(CupertinoIcons.chevron_right, size: 16),
-                  ],
-                ),
-              ),
-          ],
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: _DashboardButtonClip(
-              child: CupertinoButton.filled(
-                borderRadius: BorderRadius.zero,
-                onPressed: connecting
-                    ? null
-                    : scanning
-                    ? () => unawaited(client.stopScan())
-                    : () => unawaited(client.scan()),
-                child: Text(
-                  scanning
-                      ? 'Stop scanning'
-                      : connected
-                      ? 'Find another tester'
-                      : 'Find tester',
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EthernetPanel extends StatelessWidget {
-  const _EthernetPanel({
-    required this.client,
-    required this.report,
-    required this.connectivityReportPending,
-    required this.expanded,
-    required this.onToggle,
-  });
-
-  final EtherGallopClient client;
-  final EtherGallopReport? report;
-  final bool connectivityReportPending;
-  final bool expanded;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final dhcp = report?.section('dhcp');
-    final leaseValid = dhcp?['valid'] == true;
-    final linkUp = report?.linkUp == true;
-    final linkStatus = report == null
-        ? 'Waiting for tester'
-        : linkUp
-        ? 'Up'
-        : 'Down';
-
-    return _Panel(
-      title: 'Connectivity',
-      symbol: 'network',
-      expanded: expanded,
-      onToggle: onToggle,
-      summary: Column(
-        children: [
-          _DataRow(
-            label: 'Link',
-            value: linkStatus,
-            valueColor: report == null
-                ? null
-                : linkUp
-                ? CupertinoColors.systemGreen.resolveFrom(context)
-                : CupertinoColors.systemRed.resolveFrom(context),
-          ),
-          if (connectivityReportPending || client.connectivityActionBusy)
-            Padding(
-              padding: const EdgeInsets.only(left: 24, bottom: 4),
-              child: Row(
-                children: [
-                  const CupertinoActivityIndicator(),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Updating connectivity',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: CupertinoTheme.of(context).textTheme.textStyle
-                          .copyWith(
-                            color: CupertinoColors.secondaryLabel.resolveFrom(
-                              context,
-                            ),
-                          ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          _DataRow(
-            label: 'DHCP status',
-            value: leaseValid
-                ? 'Configured'
-                : report == null
-                ? 'Waiting for tester'
-                : 'Not configured',
-          ),
-          _DataRow(
-            label: 'DHCP IP',
-            value: leaseValid ? _text(dhcp?['ip']) : '—',
-          ),
-        ],
-      ),
-      footer: Row(
-        children: [
-          Expanded(
-            child: _DashboardButtonClip(
-              child: CupertinoButton(
-                padding: const EdgeInsets.symmetric(vertical: 11),
-                borderRadius: BorderRadius.zero,
-                color: const Color(0xFFB45309),
-                onPressed:
-                    client.status == DeviceStatus.connected &&
-                        linkUp &&
-                        !client.connectivityActionBusy
-                    ? () => unawaited(client.flushAddress())
-                    : null,
-                child: Text(
-                  'Flush Address',
-                  style: CupertinoTheme.of(context).textTheme.textStyle
-                      .copyWith(color: CupertinoColors.white),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: _DashboardButtonClip(
-              child: CupertinoButton(
-                padding: const EdgeInsets.symmetric(vertical: 11),
-                borderRadius: BorderRadius.zero,
-                color: linkUp
-                    ? const Color(0xFFB42318)
-                    : CupertinoColors.activeBlue.resolveFrom(context),
-                onPressed:
-                    client.status == DeviceStatus.connected &&
-                        !client.connectivityActionBusy
-                    ? () => unawaited(client.setLinkEnabled(!linkUp))
-                    : null,
-                child: Text(
-                  linkUp ? 'Turn Link Off' : 'Turn Link On',
-                  style: const TextStyle(color: CupertinoColors.white),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          _DataRow(
-            label: 'Link',
-            value: report == null
-                ? 'Waiting for tester'
-                : linkUp
-                ? 'Up'
-                : 'Down',
-            valueColor: report == null
-                ? null
-                : linkUp
-                ? CupertinoColors.systemGreen.resolveFrom(context)
-                : CupertinoColors.systemRed.resolveFrom(context),
-          ),
-          _DataRow(
-            label: 'IPv4',
-            value: report == null
-                ? '—'
-                : report!.ipv4Configured
-                ? 'Configured'
-                : 'Not configured',
-          ),
-          if (leaseValid) ...[
-            _DataRow(label: 'Address', value: _text(dhcp?['ip'])),
-            _DataRow(label: 'Gateway', value: _text(report?.dhcpGateway)),
-            _DataRow(label: 'Netmask', value: _text(dhcp?['netmask'])),
-            _DataRow(label: 'DNS', value: _text(dhcp?['dnsMain'])),
-            if (_text(dhcp?['dnsBackup']) != '—')
-              _DataRow(label: 'Backup DNS', value: _text(dhcp?['dnsBackup'])),
-            _DataRow(
-              label: 'Lease time',
-              value: _duration(dhcp?['leaseTimeS']),
-            ),
-            _DataRow(label: 'Renew in', value: _duration(dhcp?['renewTimeS'])),
-            _DataRow(
-              label: 'Rebind in',
-              value: _duration(dhcp?['rebindTimeS']),
-            ),
-            if (dhcp?['capportOptionPresent'] == true)
-              _DataRow(
-                label: 'Captive portal option',
-                value: dhcp?['capportOptionCaptive'] == true
-                    ? 'Captive'
-                    : 'Not captive',
-              ),
-            _RawDhcpOptions(options: dhcp?['rawOptions']),
-          ] else
-            _EmptyDetail(
-              text: report == null
-                  ? 'Connect to a tester to see link and lease details.'
-                  : 'No DHCPv4 lease available.',
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DiagnosticsPanel extends StatelessWidget {
   const _DiagnosticsPanel({
     required this.client,
@@ -461,7 +142,7 @@ class _DiagnosticsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final diagnostics = report?.section('netdiag');
-    return _Panel(
+    return DashboardPanel(
       title: 'IP diagnostics',
       symbol: 'gauge.open.with.lines.needle.67percent.and.arrowtriangle',
       expanded: expanded,
@@ -469,7 +150,7 @@ class _DiagnosticsPanel extends StatelessWidget {
       summary: Column(
         children: [
           if (diagnostics == null)
-            const _EmptyDetail(text: 'No diagnostics report yet.')
+            const DashboardEmptyDetail(text: 'No diagnostics report yet.')
           else ...[
             _PingSummaryRow(
               label: 'Gateway ping',
@@ -488,7 +169,7 @@ class _DiagnosticsPanel extends StatelessWidget {
         children: [
           SizedBox(
             width: double.infinity,
-            child: _DashboardButtonClip(
+            child: DashboardButtonClip(
               child: CupertinoButton.filled(
                 borderRadius: BorderRadius.zero,
                 onPressed:
@@ -522,9 +203,9 @@ class _DiagnosticsPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (diagnostics == null) ...[
-            const _EmptyDetail(text: 'No diagnostics report yet.'),
+            const DashboardEmptyDetail(text: 'No diagnostics report yet.'),
           ] else ...[
-            _DataRow(
+            DashboardDataRow(
               label: 'Captive portal',
               value: _captivePortal(diagnostics['captivePortal']),
             ),
@@ -540,9 +221,9 @@ class _DiagnosticsPanel extends StatelessWidget {
             const _DetailSectionTitle(title: 'STUN'),
             _StunRow(result: diagnostics['stun'], showTitle: false),
             const _DetailSectionTitle(title: 'Pass'),
-            _DataRow(
+            DashboardDataRow(
               label: 'Uptime at pass',
-              value: _duration(diagnostics['uptimeS']),
+              value: dashboardDuration(diagnostics['uptimeS']),
             ),
           ],
         ],
@@ -565,56 +246,56 @@ class _LldpPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final neighbor = report?.section('lldp');
-    return _Panel(
+    return DashboardPanel(
       title: 'LLDP neighbor',
       symbol: 'rectangle.connected.to.line.below',
       expanded: expanded,
       onToggle: onToggle,
       summary: neighbor == null
-          ? const _EmptyDetail(text: 'No LLDP neighbor detected.')
+          ? const DashboardEmptyDetail(text: 'No LLDP neighbor detected.')
           : Column(
               children: [
-                _DataRow(
+                DashboardDataRow(
                   label: 'System name',
-                  value: _text(neighbor['systemName']),
+                  value: dashboardText(neighbor['systemName']),
                 ),
-                _DataRow(
+                DashboardDataRow(
                   label: 'Port name',
-                  value: _text(neighbor['portDescription']),
+                  value: dashboardText(neighbor['portDescription']),
                 ),
-                _DataRow(
+                DashboardDataRow(
                   label: 'VLAN ID',
                   value: neighbor['pvidPresent'] == true
-                      ? _text(neighbor['pvid'])
+                      ? dashboardText(neighbor['pvid'])
                       : 'Not advertised',
                 ),
               ],
             ),
       child: neighbor == null
-          ? const _EmptyDetail(text: 'No LLDP neighbor detected.')
+          ? const DashboardEmptyDetail(text: 'No LLDP neighbor detected.')
           : Column(
               children: [
-                _DataRow(
+                DashboardDataRow(
                   label: 'System name',
-                  value: _text(neighbor['systemName']),
+                  value: dashboardText(neighbor['systemName']),
                 ),
-                _DataRow(
+                DashboardDataRow(
                   label: 'Port name',
-                  value: _text(neighbor['portDescription']),
+                  value: dashboardText(neighbor['portDescription']),
                 ),
-                _DataRow(
+                DashboardDataRow(
                   label: 'Description',
-                  value: _text(neighbor['systemDescription']),
+                  value: dashboardText(neighbor['systemDescription']),
                 ),
-                _DataRow(
+                DashboardDataRow(
                   label: 'VLAN ID',
                   value: neighbor['pvidPresent'] == true
-                      ? _text(neighbor['pvid'])
+                      ? dashboardText(neighbor['pvid'])
                       : 'Not advertised',
                 ),
-                _DataRow(
+                DashboardDataRow(
                   label: 'Expires in',
-                  value: _duration(neighbor['ttlS']),
+                  value: dashboardDuration(neighbor['ttlS']),
                 ),
               ],
             ),
@@ -631,10 +312,10 @@ class _PingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (ping is! Map<String, dynamic>) {
-      return _DataRow(label: label, value: 'Not run');
+      return DashboardDataRow(label: label, value: 'Not run');
     }
     if (ping['ran'] != true) {
-      return _DataRow(label: label, value: 'Not run');
+      return DashboardDataRow(label: label, value: 'Not run');
     }
     final received = _packetCount(ping['received']);
     final sent = _packetCount(ping['sent']);
@@ -663,15 +344,18 @@ class _PingRow extends StatelessWidget {
               ),
             ],
           ),
-          _DataRow(
+          DashboardDataRow(
             label: 'RTT average',
             value: _milliseconds(ping['rttAvgMs']),
           ),
-          _DataRow(
+          DashboardDataRow(
             label: 'RTT range',
             value: _rttRange(ping['rttMinMs'], ping['rttMaxMs']),
           ),
-          _DataRow(label: 'Jitter', value: _milliseconds(ping['jitterMs'])),
+          DashboardDataRow(
+            label: 'Jitter',
+            value: _milliseconds(ping['jitterMs']),
+          ),
         ],
       ),
     );
@@ -791,7 +475,10 @@ class _StunRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (result is! Map<String, dynamic> || result['ran'] != true) {
-      return _DataRow(label: showTitle ? 'STUN' : 'Results', value: 'Not run');
+      return DashboardDataRow(
+        label: showTitle ? 'STUN' : 'Results',
+        value: 'Not run',
+      );
     }
     final received = _packetCount(result['received']);
     final sent = _packetCount(result['sent']);
@@ -818,16 +505,19 @@ class _StunRow extends StatelessWidget {
           sent: sent,
           lossPct: result['lossPct'],
         ),
-        _DataRow(
+        DashboardDataRow(
           label: 'RTT average',
           value: _milliseconds(result['rttAvgMs']),
         ),
-        _DataRow(
+        DashboardDataRow(
           label: 'RTT range',
           value: _rttRange(result['rttMinMs'], result['rttMaxMs']),
         ),
-        _DataRow(label: 'Jitter', value: _milliseconds(result['jitterMs'])),
-        _DataRow(
+        DashboardDataRow(
+          label: 'Jitter',
+          value: _milliseconds(result['jitterMs']),
+        ),
+        DashboardDataRow(
           label: 'Out of order',
           value:
               '${_packetCount(result['outOfOrder'])} (${_percent(result['outOfOrderPct'])}%)',
@@ -1084,126 +774,6 @@ class _DetailSectionTitle extends StatelessWidget {
   );
 }
 
-class _RawDhcpOptions extends StatefulWidget {
-  const _RawDhcpOptions({required this.options});
-
-  final dynamic options;
-
-  @override
-  State<_RawDhcpOptions> createState() => _RawDhcpOptionsState();
-}
-
-class _RawDhcpOptionsState extends State<_RawDhcpOptions> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final options = widget.options;
-    if (options is! List || options.isEmpty) return const SizedBox.shrink();
-    final uniqueOptions = _uniqueDhcpOptions(options);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Left as CupertinoButton: custom Row child (label + chevron).
-        CupertinoButton(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          onPressed: () => setState(() => _expanded = !_expanded),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Raw DHCP options (${uniqueOptions.length})',
-                  style: CupertinoTheme.of(context).textTheme.textStyle,
-                ),
-              ),
-              Icon(
-                _expanded
-                    ? CupertinoIcons.chevron_up
-                    : CupertinoIcons.chevron_down,
-                size: 16,
-              ),
-            ],
-          ),
-        ),
-        if (_expanded)
-          for (final item in uniqueOptions) _DhcpOptionRow(item: item),
-      ],
-    );
-  }
-}
-
-List<Map<String, dynamic>> _uniqueDhcpOptions(List<dynamic> options) {
-  final seen = <String>{};
-  final unique = <Map<String, dynamic>>[];
-  for (final item in options) {
-    if (item is! Map<String, dynamic>) continue;
-    final key = [
-      item['code'],
-      item['originalLength'],
-      item['truncated'],
-      item['valueHex'],
-    ].join('|');
-    if (seen.add(key)) unique.add(item);
-  }
-  return unique;
-}
-
-String _dhcpOptionTitle(Map<String, dynamic> item) {
-  final code = item['code'];
-  return code is int ? dhcp4OptionName(code) : 'DHCP option';
-}
-
-String _dhcpOptionValue(Map<String, dynamic> item) {
-  final raw = _text(item['valueHex']);
-  final code = item['code'];
-  if (item['truncated'] == true || code is! int || raw == '—') return raw;
-  final compactHex = raw.replaceAll(RegExp(r'\s+'), '');
-  if (compactHex.length.isOdd ||
-      !RegExp(r'^[0-9a-fA-F]*$').hasMatch(compactHex)) {
-    return raw;
-  }
-  final bytes = [
-    for (var index = 0; index < compactHex.length; index += 2)
-      int.parse(compactHex.substring(index, index + 2), radix: 16),
-  ];
-  final originalLength = item['originalLength'];
-  if (originalLength is int && bytes.length != originalLength) return raw;
-  final decoded = decodeDhcp4OptionValue(code, bytes);
-  return decoded.contains('(malformed length') ? raw : decoded;
-}
-
-class _DhcpOptionRow extends StatelessWidget {
-  const _DhcpOptionRow({required this.item});
-
-  final Map<String, dynamic> item;
-
-  @override
-  Widget build(BuildContext context) {
-    final length = item['originalLength'];
-    final details = [
-      if (length is int) '$length bytes',
-      if (item['truncated'] == true) 'truncated',
-    ].join(' · ');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            _dhcpOptionTitle(item),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: CupertinoTheme.of(context).textTheme.textStyle,
-          ),
-        ),
-        if (details.isNotEmpty) _DataRow(label: 'Length', value: details),
-        _DataRow(label: 'Value', value: _dhcpOptionValue(item)),
-      ],
-    );
-  }
-}
-
 class _ExternalIpRow extends StatelessWidget {
   const _ExternalIpRow({required this.result});
 
@@ -1212,15 +782,15 @@ class _ExternalIpRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (result is! Map<String, dynamic> || result['ran'] != true) {
-      return const _DataRow(label: 'External IP', value: 'Not run');
+      return const DashboardDataRow(label: 'External IP', value: 'Not run');
     }
     final addresses = <String>[
-      if (result['ipv4Ok'] == true && _text(result['ipv4']) != '—')
+      if (result['ipv4Ok'] == true && dashboardText(result['ipv4']) != '—')
         'IPv4 ${result['ipv4']}',
-      if (result['ipv6Ok'] == true && _text(result['ipv6']) != '—')
-        'IPv6 ${_text(result['ipv6'])}',
+      if (result['ipv6Ok'] == true && dashboardText(result['ipv6']) != '—')
+        'IPv6 ${dashboardText(result['ipv6'])}',
     ];
-    return _DataRow(
+    return DashboardDataRow(
       label: 'External IP',
       value: addresses.isEmpty ? 'Unavailable' : addresses.join(' · '),
     );
@@ -1235,233 +805,13 @@ class _PmtudRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (result is! Map<String, dynamic> || result['ran'] != true) {
-      return const _DataRow(label: 'Path MTU', value: 'Not run');
+      return const DashboardDataRow(label: 'Path MTU', value: 'Not run');
     }
-    return _DataRow(
+    return DashboardDataRow(
       label: 'Path MTU',
       value: result['ok'] == true
           ? '${result['pmtu']} bytes'
-          : _text(result['error']),
-    );
-  }
-}
-
-class _Panel extends StatelessWidget {
-  const _Panel({
-    this.title,
-    this.symbol,
-    this.summary,
-    this.expanded,
-    this.onToggle,
-    this.footer,
-    required this.child,
-  });
-
-  final String? title;
-  final String? symbol;
-  final Widget? summary;
-  final bool? expanded;
-  final VoidCallback? onToggle;
-  final Widget? footer;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = CupertinoTheme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
-          context,
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (title != null && expanded != null) ...[
-                  CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minSize: 0,
-                    onPressed: onToggle,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            if (symbol != null) ...[
-                              CNIcon(
-                                symbol: CNSymbol(symbol!),
-                                size: 18,
-                                color: CupertinoColors.secondaryLabel
-                                    .resolveFrom(context),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                            Expanded(
-                              child: Text(
-                                title!,
-                                style: colors.textTheme.navTitleTextStyle,
-                                textAlign: TextAlign.left,
-                              ),
-                            ),
-                            Icon(
-                              expanded!
-                                  ? CupertinoIcons.chevron_up
-                                  : CupertinoIcons.chevron_down,
-                              size: 16,
-                              color: CupertinoColors.secondaryLabel.resolveFrom(
-                                context,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (!expanded! && summary != null) ...[
-                          const SizedBox(height: 6),
-                          summary!,
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (expanded!) ...[const SizedBox(height: 6), child],
-                  if (footer != null) ...[const SizedBox(height: 12), footer!],
-                ] else if (title != null) ...[
-                  Row(
-                    children: [
-                      if (symbol != null) ...[
-                        CNIcon(
-                          symbol: CNSymbol(symbol!),
-                          size: 18,
-                          color: CupertinoColors.secondaryLabel.resolveFrom(
-                            context,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      Text(title!, style: colors.textTheme.navTitleTextStyle),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (expanded == null) child,
-              ],
-            ),
-          ),
-          if (expanded != null && onToggle != null) ...[
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 18,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTap: onToggle,
-                child: const SizedBox.expand(),
-              ),
-            ),
-            Positioned(
-              top: 18,
-              left: 0,
-              width: 18,
-              height: 30,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTap: onToggle,
-                child: const SizedBox.expand(),
-              ),
-            ),
-            Positioned(
-              top: 18,
-              right: 0,
-              width: 18,
-              height: 30,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTap: onToggle,
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _DataRow extends StatelessWidget {
-  const _DataRow({required this.label, required this.value, this.valueColor});
-
-  final String label;
-  final String value;
-  final Color? valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = CupertinoTheme.of(context).textTheme.textStyle;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 4,
-            child: Text(
-              label,
-              style: style.copyWith(
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 6,
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: style.copyWith(color: valueColor),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DashboardButtonClip extends StatelessWidget {
-  const _DashboardButtonClip({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => ClipPath(
-    clipper: ShapeBorderClipper(
-      shape: ContinuousRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    ),
-    child: child,
-  );
-}
-
-class _EmptyDetail extends StatelessWidget {
-  const _EmptyDetail({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Text(
-        text,
-        style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-          color: CupertinoColors.secondaryLabel.resolveFrom(context),
-        ),
-      ),
+          : dashboardText(result['error']),
     );
   }
 }
@@ -1473,7 +823,7 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Panel(
+    return DashboardPanel(
       child: Text(
         message,
         style: CupertinoTheme.of(context).textTheme.textStyle
@@ -1481,21 +831,6 @@ class _ErrorBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-String _text(dynamic value) {
-  if (value == null || value == '') return '—';
-  return formatIpv6Literal(value.toString());
-}
-
-String _duration(dynamic value) {
-  if (value is! num || value < 0) return '—';
-  final seconds = value.round();
-  if (seconds >= 3600) {
-    return '${seconds ~/ 3600}h ${(seconds % 3600) ~/ 60}m';
-  }
-  if (seconds >= 60) return '${seconds ~/ 60}m ${seconds % 60}s';
-  return '$seconds s';
 }
 
 String _milliseconds(dynamic value) =>

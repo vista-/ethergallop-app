@@ -137,7 +137,7 @@ Do not edit the three pre-existing handover changes.
 | R5a | Extract dashboard connectivity progress state. | Progress tests pass. The build method has no timer side effects. | Complete |
 | R5b | Extract share title and action orchestration. | Share tests pass. App root keeps the sheet and navigation. | Complete |
 | R5c | Move dashboard widgets out of the app root. | Layout tests pass without visible changes. | Complete |
-| R5d | Split dashboard panels by feature. | Panel tests pass without visible changes. | Ready |
+| R5d | Split dashboard panels by feature. | Panel tests pass without visible changes. | Connection and Ethernet panels moved; more panels remain |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Complete |
 | R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Capture, report, and route comments done; more work remains |
 | R8 | Prepare Android configuration and platform views after owner decisions. | Android BLE and share work on a device. | Decision pending |
@@ -202,3 +202,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Moved the dashboard page and panels out of the app root.
 - 2026-11-29: Documented the app entry point and app-owned client lifetime.
 - 2026-11-29: Added the Android device checks and release configuration decisions.
+- 2026-11-29: Moved connection, Ethernet, and shared dashboard widgets. All 137 tests pass.
