@@ -14,7 +14,10 @@ void main() {
         'linkUp': true,
         'ipv4Configured': true,
         'dhcp': {'valid': true, 'ip': '192.0.2.4'},
-        'netdiag': {'captivePortal': false},
+        'netdiag': {
+          'captivePortal': false,
+          'externalIp': {'ipv6': '2001:0DB8:0:0:0:0:0:1'},
+        },
         'lldp': {'systemName': 'switch-a'},
       },
     );
@@ -29,6 +32,7 @@ void main() {
     expect(text, contains('Link: Up'));
     expect(text, contains('Address: 192.0.2.4'));
     expect(text, contains('Captive portal: false'));
+    expect(text, contains('ipv6: 2001:db8::1'));
     expect(text, contains('System name: switch-a'));
   });
 

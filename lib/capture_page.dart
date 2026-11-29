@@ -20,6 +20,9 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   static const _limit = 2000;
   static final Expando<CaptureDecodedPacket> _decodedCache = Expando();
   final _filterController = TextEditingController();
+  final _scrollController = ScrollController();
+  List<CaptureRecord>? _pausedRecords;
+  bool _scrollRebuildScheduled = false;
   CaptureFilter? _filter;
   String? _filterError;
   bool _operation = false;
@@ -29,6 +32,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_onScroll);
     unawaited(widget.client.refreshCaptureStatus());
   }
 
@@ -36,7 +40,41 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _filterController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final atTop =
+        _scrollController.offset <=
+        _scrollController.position.minScrollExtent + 1;
+    if (atTop && _pausedRecords != null) {
+      _pausedRecords = null;
+      _rebuildAfterScroll();
+    } else if (!atTop && _pausedRecords == null) {
+      _pausedRecords = widget.client.captureRecords.reversed
+          .take(_limit)
+          .toList(growable: false);
+      _rebuildAfterScroll();
+    }
+  }
+
+  void _rebuildAfterScroll() {
+    if (_scrollRebuildScheduled) return;
+    _scrollRebuildScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollRebuildScheduled = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _jumpToLive() {
+    _scrollController.animateTo(
+      _scrollController.position.minScrollExtent,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
@@ -101,7 +139,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
         final status = widget.client.captureStatus;
         final active = connected && status?.active == true;
         final records = widget.client.captureRecords;
-        final displayed = records
+        final displayed = (_pausedRecords ?? records.reversed)
             .take(_limit)
             .where(
               (record) =>
@@ -109,205 +147,246 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
             )
             .toList(growable: false);
 
-        return CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 7),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: CupertinoColors.secondarySystemGroupedBackground
-                        .resolveFrom(context),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          runSpacing: 4,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                CNIcon(
-                                  symbol: const CNSymbol(
-                                    'list.bullet.rectangle',
+        return Stack(
+          children: [
+            CupertinoScrollbar(
+              controller: _scrollController,
+              thickness: 3,
+              thicknessWhileDragging: 6,
+              child: CustomScrollView(
+                controller: _scrollController,
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 7),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: CupertinoColors
+                              .secondarySystemGroupedBackground
+                              .resolveFrom(context),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                runSpacing: 4,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CNIcon(
+                                        symbol: const CNSymbol(
+                                          'list.bullet.rectangle',
+                                        ),
+                                        size: 18,
+                                        color: CupertinoColors.secondaryLabel
+                                            .resolveFrom(context),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          'Packet capture',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: CupertinoTheme.of(context)
+                                              .textTheme
+                                              .navTitleTextStyle,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  size: 18,
+                                  _StatusPill(
+                                    active: active,
+                                    connected: connected,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final compact = constraints.maxWidth < 290;
+                                  return Row(
+                                    children: [
+                                      Expanded(
+                                        child: CupertinoSearchTextField(
+                                          controller: _filterController,
+                                          placeholder: 'Display filter',
+                                          onChanged: _setFilter,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      CupertinoButton(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: compact ? 4 : 8,
+                                          vertical: 5,
+                                        ),
+                                        onPressed: () => _showPresets(context),
+                                        child: compact
+                                            ? Semantics(
+                                                label: 'Display filter presets',
+                                                button: true,
+                                                child: const Icon(
+                                                  CupertinoIcons
+                                                      .slider_horizontal_3,
+                                                ),
+                                              )
+                                            : const Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text('Presets'),
+                                                  SizedBox(width: 3),
+                                                  Icon(
+                                                    CupertinoIcons.chevron_down,
+                                                    size: 12,
+                                                  ),
+                                                ],
+                                              ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                              if (_filterError != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text(
+                                    _filterError!,
+                                    style: const TextStyle(
+                                      color: CupertinoColors.systemRed,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${records.length + widget.client.captureEvicted} received · ${displayed.length} shown',
+                                style: TextStyle(
+                                  fontFamily: 'SF Mono',
+                                  fontSize: 12,
                                   color: CupertinoColors.secondaryLabel
                                       .resolveFrom(context),
                                 ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    'Packet capture',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: CupertinoTheme.of(context)
-                                        .textTheme
-                                        .navTitleTextStyle,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            _StatusPill(active: active, connected: connected),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final compact = constraints.maxWidth < 290;
-                            return Row(
-                              children: [
-                                Expanded(
-                                  child: CupertinoSearchTextField(
-                                    controller: _filterController,
-                                    placeholder: 'Display filter',
-                                    onChanged: _setFilter,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                CupertinoButton(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: compact ? 4 : 8,
-                                    vertical: 5,
-                                  ),
-                                  onPressed: () => _showPresets(context),
-                                  child: compact
-                                      ? Semantics(
-                                          label: 'Display filter presets',
-                                          button: true,
-                                          child: const Icon(
-                                            CupertinoIcons.slider_horizontal_3,
-                                          ),
-                                        )
-                                      : const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text('Presets'),
-                                            SizedBox(width: 3),
-                                            Icon(
-                                              CupertinoIcons.chevron_down,
-                                              size: 12,
-                                            ),
-                                          ],
-                                        ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                        if (_filterError != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: Text(
-                              _filterError!,
-                              style: const TextStyle(
-                                color: CupertinoColors.systemRed,
-                                fontSize: 12,
                               ),
-                            ),
-                          ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${records.length + widget.client.captureEvicted} received · ${displayed.length} shown',
-                          style: TextStyle(
-                            fontFamily: 'SF Mono',
-                            fontSize: 12,
-                            color: CupertinoColors.secondaryLabel.resolveFrom(
-                              context,
-                            ),
+                              const SizedBox(height: 6),
+                              CupertinoButton.filled(
+                                key: const ValueKey('capture-control'),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 7,
+                                ),
+                                onPressed:
+                                    _operation ||
+                                        widget.client.captureBusy ||
+                                        !connected ||
+                                        !widget.client.captureSupported
+                                    ? null
+                                    : active
+                                    ? () => unawaited(_stopCapture())
+                                    : () => unawaited(_startCapture()),
+                                child: Text(
+                                  active ? 'Stop capture' : 'Start capture',
+                                ),
+                              ),
+                              if (connected &&
+                                  !widget.client.captureSupported) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Capture is unavailable on this tester.',
+                                  style: TextStyle(
+                                    color: CupertinoColors.secondaryLabel
+                                        .resolveFrom(context),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                              if (widget.client.captureError != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  widget.client.captureError!,
+                                  style: const TextStyle(
+                                    color: CupertinoColors.systemRed,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        CupertinoButton.filled(
-                          key: const ValueKey('capture-control'),
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          onPressed:
-                              _operation ||
-                                  widget.client.captureBusy ||
-                                  !connected ||
-                                  !widget.client.captureSupported
-                              ? null
-                              : active
-                              ? () => unawaited(_stopCapture())
-                              : () => unawaited(_startCapture()),
+                      ),
+                    ),
+                  ),
+                  if (displayed.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 100),
+                        child: Center(
                           child: Text(
-                            active ? 'Stop capture' : 'Start capture',
-                          ),
-                        ),
-                        if (connected && !widget.client.captureSupported) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'Capture is unavailable on this tester.',
+                            records.isEmpty
+                                ? 'No packets received'
+                                : 'No packets match this filter',
                             style: TextStyle(
                               color: CupertinoColors.secondaryLabel.resolveFrom(
                                 context,
                               ),
-                              fontSize: 12,
                             ),
                           ),
-                        ],
-                        if (widget.client.captureError != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            widget.client.captureError!,
-                            style: const TextStyle(
-                              color: CupertinoColors.systemRed,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (displayed.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 100),
-                  child: Center(
-                    child: Text(
-                      records.isEmpty
-                          ? 'No packets received'
-                          : 'No packets match this filter',
-                      style: TextStyle(
-                        color: CupertinoColors.secondaryLabel.resolveFrom(
-                          context,
                         ),
                       ),
-                    ),
-                  ),
-                ),
-              )
-            else
-              SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) => Padding(
-                    padding: EdgeInsets.only(
-                      bottom: index == displayed.length - 1 ? 100 : 0,
-                    ),
-                    child: _CaptureRow(
-                      key: ValueKey(
-                        'capture-packet-${displayed[index].sequence}',
+                    )
+                  else
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) => Padding(
+                          padding: EdgeInsets.only(
+                            bottom: index == displayed.length - 1 ? 100 : 0,
+                          ),
+                          child: _CaptureRow(
+                            key: ValueKey(
+                              'capture-packet-${displayed[index].sequence}',
+                            ),
+                            record: displayed[index],
+                            relativeTimestampUs:
+                                displayed[index].timestampUs -
+                                (widget.client.captureFirstTimestampUs ??
+                                    displayed[index].timestampUs),
+                            packet: _decoded(displayed[index]),
+                            onTap: () =>
+                                _showDetails(context, displayed[index]),
+                          ),
+                        ),
+                        childCount: displayed.length,
                       ),
-                      record: displayed[index],
-                      relativeTimestampUs:
-                          displayed[index].timestampUs -
-                          (widget.client.captureFirstTimestampUs ??
-                              displayed[index].timestampUs),
-                      packet: _decoded(displayed[index]),
-                      onTap: () => _showDetails(context, displayed[index]),
+                    ),
+                ],
+              ),
+            ),
+            if (_pausedRecords != null)
+              Positioned(
+                right: 16,
+                bottom: 105,
+                child: SizedBox(
+                  width: 80,
+                  child: CNButton(
+                    key: const ValueKey('capture-jump-to-live'),
+                    label: ' Live',
+                    customIcon: CupertinoIcons.chevron_up,
+                    onPressed: _jumpToLive,
+                    config: const CNButtonConfig(
+                      style: CNButtonStyle.glass,
+                      minHeight: 44,
+                      customIconSize: 14,
+                      contentPadding: EdgeInsetsDirectional.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      labelFontSize: 14,
                     ),
                   ),
-                  childCount: displayed.length,
                 ),
               ),
           ],
@@ -450,7 +529,7 @@ class _CaptureRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        packet.networkLayer,
+                        '#${record.sequence} · ${packet.networkLayer}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -522,7 +601,13 @@ class _CaptureRow extends StatelessWidget {
                     packet.ipVersion,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 5),
+                Icon(
+                  CupertinoIcons.arrow_right,
+                  size: 14,
+                  color: CupertinoColors.secondaryLabel.resolveFrom(context),
+                ),
+                const SizedBox(width: 5),
                 Expanded(
                   child: _endpointColumn(
                     context,
@@ -558,7 +643,7 @@ class _CaptureRow extends StatelessWidget {
         ),
       ),
       Text(
-        'MAC ${mac ?? '—'}',
+        mac ?? '—',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -568,7 +653,7 @@ class _CaptureRow extends StatelessWidget {
         ),
       ),
       Text(
-        version == null ? ' ' : 'IP ${_packetIp(address, version)}',
+        version == null ? ' ' : _packetIp(address),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -580,8 +665,7 @@ class _CaptureRow extends StatelessWidget {
     ],
   );
 
-  String _packetIp(String? address, int? version) =>
-      address ?? (version == null ? '—' : 'Unavailable');
+  String _packetIp(String? address) => address ?? 'Unavailable';
 
   String _relative(int us) => '${(us / 1000000).toStringAsFixed(3)} s';
 
@@ -595,7 +679,8 @@ class _CaptureRow extends StatelessWidget {
         'UDP' => _udpColor,
         'DHCPV4' || 'DHCPV6' => _dhcpColor,
         'IGMP' => _igmpColor,
-        'LLDP' || 'CDP' || 'MDNS' || 'SSDP' => _discoveryColor,
+        'LLDP' || 'CDP' => _discoveryColor,
+        'MDNS' || 'SSDP' => CupertinoColors.systemPurple,
         final value when value.startsWith('OSPF') =>
           CupertinoColors.systemIndigo,
         'IS-IS' => CupertinoColors.systemIndigo,

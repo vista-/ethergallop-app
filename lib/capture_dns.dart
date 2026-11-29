@@ -1,6 +1,8 @@
 // Small bounded decoder for RFC 1035 DNS messages and RFC 6762 mDNS traffic.
 import 'dart:convert';
 
+import 'ipv6_format.dart';
+
 class DnsCaptureDecode {
   const DnsCaptureDecode(this.summary, this.details);
   final String summary;
@@ -144,10 +146,7 @@ DnsCaptureDecode decodeMdns(List<int> packet, int start, int end) {
         }
         if (type == 1 && size == 4) value = packet.skip(data).take(4).join('.');
         if (type == 28 && size == 16) {
-          value = List.generate(
-            8,
-            (j) => _dns16(packet, data + j * 2).toRadixString(16),
-          ).join(':');
+          value = formatIpv6Bytes(packet, data);
         }
         final sectionName = const [
           'question',

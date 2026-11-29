@@ -1,9 +1,7 @@
-import 'dart:io';
-import 'dart:typed_data';
-
 import 'capture.dart';
 import 'ethergallop_ble_client.dart';
 import 'ethergallop_report.dart';
+import 'ipv6_format.dart';
 
 String statusMarkdown({
   required String title,
@@ -91,7 +89,7 @@ String _display(Object? value) {
         .join('; ');
   }
   if (value is List) return value.map(_display).join(', ');
-  return value.toString();
+  return formatIpv6Literal(value.toString());
 }
 
 String captureMarkdown({
@@ -229,8 +227,6 @@ String _mac(List<int> bytes, int offset) => List.generate(
   6,
   (i) => bytes[offset + i].toRadixString(16).padLeft(2, '0').toUpperCase(),
 ).join(':');
-String _ip6(List<int> bytes, int offset) => InternetAddress.fromRawAddress(
-  Uint8List.fromList(bytes.sublist(offset, offset + 16)),
-).address;
+String _ip6(List<int> bytes, int offset) => formatIpv6Bytes(bytes, offset);
 String _proto(int number) =>
     const {1: 'Icmp', 6: 'Tcp', 17: 'Udp', 58: 'Icmp6'}[number] ?? '$number';

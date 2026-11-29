@@ -63,6 +63,11 @@ void main() {
       ]);
       expect(client.report?.revision, 12);
       expect(client.errorMessage, isNull);
+      expect(
+        ble.commands.where((command) => command == 'netdiag'),
+        hasLength(1),
+      );
+      expect(client.diagnosticsRequested, isTrue);
     },
   );
 
@@ -92,6 +97,83 @@ void main() {
       client.errorMessage,
       contains('Could not enable tester report notifications:'),
     );
+  });
+
+  test(
+    'reruns diagnostics once when the reported link comes back up',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform);
+      final client = EtherGallopBleClient(ble: ble);
+      final reportReady = Completer<void>();
+      client.addListener(() {
+        if (client.report != null && !reportReady.isCompleted) {
+          reportReady.complete();
+        }
+      });
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await reportReady.future.timeout(const Duration(seconds: 1));
+      expect(
+        ble.commands.where((command) => command == 'netdiag'),
+        hasLength(1),
+      );
+
+      ble.publishReport(13, {'linkUp': true, 'ipv4Configured': true});
+      await _waitForReportRevision(client, 13);
+      expect(client.diagnosticsRequested, isTrue);
+      ble.publishReport(14, {
+        'linkUp': true,
+        'ipv4Configured': true,
+        'netdiag': {'pass': 1},
+      });
+      await _waitForReportRevision(client, 14);
+      expect(client.diagnosticsRequested, isFalse);
+      ble.publishReport(15, {'linkUp': false, 'ipv4Configured': false});
+      await _waitForReportRevision(client, 15);
+      ble.publishReport(16, {'linkUp': true, 'ipv4Configured': true});
+      await _waitForReportRevision(client, 16);
+
+      expect(
+        ble.commands.where((command) => command == 'netdiag'),
+        hasLength(2),
+      );
+      expect(client.diagnosticsRequested, isTrue);
+    },
+  );
+
+  test('waits for IP configuration after the Ethernet link comes up', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform)
+      ..reportJson =
+          '{"version":1,"revision":12,"data":{"linkUp":true,"ipv4Configured":false}}';
+    final client = EtherGallopBleClient(ble: ble);
+    final reportReady = Completer<void>();
+    client.addListener(() {
+      if (client.report != null && !reportReady.isCompleted) {
+        reportReady.complete();
+      }
+    });
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await reportReady.future.timeout(const Duration(seconds: 1));
+    expect(ble.commands.where((command) => command == 'netdiag'), isEmpty);
+
+    ble.publishReport(13, {'linkUp': true, 'ipv4Configured': true});
+    await _waitForReportRevision(client, 13);
+    expect(ble.commands.where((command) => command == 'netdiag'), hasLength(1));
   });
 
   test('keeps diagnostics compatible when optional capture characteristics are absent', () async {
@@ -143,7 +225,12 @@ void main() {
     expect(await client.startMtr('google.com'), isTrue);
     expect(await client.stopRouteProbe(), isTrue);
     expect(await client.ping('invalid host'), isFalse);
-    expect(ble.commands, ['ping 1.1.1.1 64', 'mtr google.com', 'stop']);
+    expect(ble.commands, [
+      'netdiag',
+      'ping 1.1.1.1 64',
+      'mtr google.com',
+      'stop',
+    ]);
     expect(client.errorMessage, contains('IPv4 address or DNS hostname'));
   });
 
@@ -170,7 +257,7 @@ void main() {
     expect(await client.flushAddress(), isTrue);
     expect(await client.setLinkEnabled(false), isTrue);
     expect(await client.setLinkEnabled(true), isTrue);
-    expect(ble.commands, ['dhcp_flush', 'link_set 0', 'link_set 1']);
+    expect(ble.commands, ['netdiag', 'dhcp_flush', 'link_set 0', 'link_set 1']);
     expect(client.connectivityActionBusy, isFalse);
   });
 
@@ -381,7 +468,16 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   int captureSessionId = 6;
   Completer<void>? captureStatusGate;
   bool failCaptureStop = false;
+  String reportJson = _reportJson;
   StreamController<ConnectionStateUpdate>? _connectionController;
+
+  void publishReport(int revision, Map<String, Object?> data) {
+    platform.emit(
+      utf8.encode(
+        jsonEncode({'version': 1, 'revision': revision, 'data': data}),
+      ),
+    );
+  }
 
   @override
   Stream<BleStatus> get statusStream => const Stream.empty();
@@ -494,7 +590,7 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
     }
     readCount++;
     notificationsEnabledAtRead.add(platform.notificationsEnabled);
-    return _descriptor(readCount < 3 ? 11 : 12);
+    return _descriptor(readCount < 3 ? 11 : 12, reportJson);
   }
 
   @override
@@ -527,8 +623,8 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
           12,
           0,
           1,
-          utf8.encode(_reportJson).length,
-          utf8.encode(_reportJson),
+          utf8.encode(reportJson).length,
+          utf8.encode(reportJson),
         ),
       );
     }
@@ -536,6 +632,18 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<void> _waitForReportRevision(
+  EtherGallopBleClient client,
+  int revision,
+) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 1));
+  while (client.report?.revision != revision &&
+      DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+  expect(client.report?.revision, revision);
 }
 
 final _reportInstance = CharacteristicInstance(
@@ -614,13 +722,13 @@ List<int> _captureRecordFragment({
   return bytes;
 }
 
-List<int> _descriptor(int revision) {
+List<int> _descriptor(int revision, String reportJson) {
   final bytes = Uint8List(12);
   ByteData.sublistView(bytes)
     ..setUint32(0, revision, Endian.little)
     ..setUint16(4, 0xffff, Endian.little)
     ..setUint16(6, 1, Endian.little)
-    ..setUint32(8, utf8.encode(_reportJson).length, Endian.little);
+    ..setUint32(8, utf8.encode(reportJson).length, Endian.little);
   return bytes;
 }
 

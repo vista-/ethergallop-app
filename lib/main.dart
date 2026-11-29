@@ -6,10 +6,12 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'ethergallop_ble_client.dart';
 import 'ethergallop_report.dart';
+import 'capture.dart';
 import 'route_probe_page.dart';
 import 'capture_page.dart';
 import 'share_report.dart';
 import 'share_export.dart';
+import 'ipv6_format.dart';
 
 void main() {
   runApp(const MyApp());
@@ -304,6 +306,62 @@ class _DashboardPageState extends State<DashboardPage> {
   bool _connectivityExpanded = false;
   bool _diagnosticsExpanded = false;
   bool _lldpExpanded = false;
+  bool _hasSeenReport = false;
+  bool _connectivityReportPending = false;
+  bool _initialReportProgressStarted = false;
+  bool? _previousLinkUp;
+  Timer? _connectivityReportTimer;
+
+  void _updateConnectivityProgress(EtherGallopReport? report) {
+    final connected = widget.client.status == DeviceStatus.connected;
+    if (!connected || report?.linkUp == false) {
+      _connectivityReportPending = false;
+      _initialReportProgressStarted = false;
+      _connectivityReportTimer?.cancel();
+      _previousLinkUp = report?.linkUp;
+      if (report != null) _hasSeenReport = true;
+      return;
+    }
+    if (report == null) {
+      if (!_initialReportProgressStarted) {
+        _initialReportProgressStarted = true;
+        _connectivityReportPending = true;
+        _connectivityReportTimer?.cancel();
+        _connectivityReportTimer = Timer(const Duration(seconds: 8), () {
+          if (!mounted) return;
+          setState(() => _connectivityReportPending = false);
+        });
+      }
+      return;
+    }
+    if (_initialReportProgressStarted) {
+      _initialReportProgressStarted = false;
+      _connectivityReportPending = false;
+      _connectivityReportTimer?.cancel();
+    }
+    final dhcp = report.section('dhcp');
+    if (dhcp?['valid'] == true) {
+      _connectivityReportPending = false;
+      _connectivityReportTimer?.cancel();
+    } else if (_hasSeenReport &&
+        _previousLinkUp == false &&
+        report.linkUp == true) {
+      _connectivityReportPending = true;
+      _connectivityReportTimer?.cancel();
+      _connectivityReportTimer = Timer(const Duration(seconds: 8), () {
+        if (!mounted) return;
+        setState(() => _connectivityReportPending = false);
+      });
+    }
+    _hasSeenReport = true;
+    _previousLinkUp = report.linkUp;
+  }
+
+  @override
+  void dispose() {
+    _connectivityReportTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -316,10 +374,12 @@ class _DashboardPageState extends State<DashboardPage> {
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final report = widget.client.report;
+            _updateConnectivityProgress(report);
             final connection = _ConnectionPanel(client: widget.client);
             final ethernet = _EthernetPanel(
               client: widget.client,
               report: report,
+              connectivityReportPending: _connectivityReportPending,
               expanded: _connectivityExpanded,
               onToggle: () => setState(
                 () => _connectivityExpanded = !_connectivityExpanded,
@@ -530,12 +590,14 @@ class _EthernetPanel extends StatelessWidget {
   const _EthernetPanel({
     required this.client,
     required this.report,
+    required this.connectivityReportPending,
     required this.expanded,
     required this.onToggle,
   });
 
   final EtherGallopClient client;
   final EtherGallopReport? report;
+  final bool connectivityReportPending;
   final bool expanded;
   final VoidCallback onToggle;
 
@@ -566,6 +628,29 @@ class _EthernetPanel extends StatelessWidget {
                 ? CupertinoColors.systemGreen.resolveFrom(context)
                 : CupertinoColors.systemRed.resolveFrom(context),
           ),
+          if (connectivityReportPending || client.connectivityActionBusy)
+            Padding(
+              padding: const EdgeInsets.only(left: 24, bottom: 4),
+              child: Row(
+                children: [
+                  const CupertinoActivityIndicator(),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Updating connectivity',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CupertinoTheme.of(context).textTheme.textStyle
+                          .copyWith(
+                            color: CupertinoColors.secondaryLabel.resolveFrom(
+                              context,
+                            ),
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           _DataRow(
             label: 'DHCP status',
             value: leaseValid
@@ -590,16 +675,14 @@ class _EthernetPanel extends StatelessWidget {
                 color: const Color(0xFFB45309),
                 onPressed:
                     client.status == DeviceStatus.connected &&
+                        linkUp &&
                         !client.connectivityActionBusy
                     ? () => unawaited(client.flushAddress())
                     : null,
                 child: Text(
                   'Flush Address',
                   style: CupertinoTheme.of(context).textTheme.textStyle
-                      .copyWith(
-                        color: CupertinoColors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      .copyWith(color: CupertinoColors.white),
                 ),
               ),
             ),
@@ -707,25 +790,24 @@ class _DiagnosticsPanel extends StatelessWidget {
       symbol: 'gauge.open.with.lines.needle.67percent.and.arrowtriangle',
       expanded: expanded,
       onToggle: onToggle,
-      summary: diagnostics == null
-          ? const _EmptyDetail(text: 'No diagnostics report yet.')
-          : Column(
-              children: [
-                _PingSummaryRow(
-                  label: 'Gateway ping',
-                  ping: diagnostics['pingGateway'],
-                ),
-                _PingSummaryRow(
-                  label: '1.1.1.1 ping',
-                  ping: diagnostics['ping1111'],
-                ),
-                _PingSummaryRow(
-                  label: 'Google ping',
-                  ping: diagnostics['pingGoogle'],
-                ),
-                _StunSummary(result: diagnostics['stun']),
-              ],
+      summary: Column(
+        children: [
+          if (diagnostics == null)
+            const _EmptyDetail(text: 'No diagnostics report yet.')
+          else ...[
+            _PingSummaryRow(
+              label: 'Gateway ping',
+              ping: diagnostics['pingGateway'],
             ),
+            _PingSummaryRow(
+              label: '1.1.1.1 ping',
+              ping: diagnostics['ping1111'],
+            ),
+            _TcpSummary(result: diagnostics['tcpGoogle80']),
+            _StunSummary(result: diagnostics['stun']),
+          ],
+        ],
+      ),
       footer: Column(
         children: [
           SizedBox(
@@ -735,10 +817,26 @@ class _DiagnosticsPanel extends StatelessWidget {
                 borderRadius: BorderRadius.zero,
                 onPressed:
                     client.status == DeviceStatus.connected &&
+                        report?.linkUp == true &&
                         !client.diagnosticsRequested
                     ? () => unawaited(client.runDiagnostics())
                     : null,
-                child: const Text('Run diagnostics'),
+                child: client.diagnosticsRequested
+                    ? const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CupertinoActivityIndicator(radius: 8),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Run diagnostics',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      )
+                    : const Text('Run diagnostics'),
               ),
             ),
           ),
@@ -760,7 +858,7 @@ class _DiagnosticsPanel extends StatelessWidget {
             _PingRow(label: 'Results', ping: diagnostics['pingGateway']),
             const _DetailSectionTitle(title: '1.1.1.1 ping'),
             _PingRow(label: 'Results', ping: diagnostics['ping1111']),
-            const _DetailSectionTitle(title: 'Google ping'),
+            const _DetailSectionTitle(title: 'Google ping with DNS + TCP'),
             _PingRow(label: 'Results', ping: diagnostics['pingGoogle']),
             _TcpRow(result: diagnostics['tcpGoogle80']),
             const _DetailSectionTitle(title: 'STUN'),
@@ -911,14 +1009,99 @@ class _TcpRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (result is! Map<String, dynamic> || result['ran'] != true) {
-      return const _DataRow(label: 'TCP · Google :80', value: 'Not run');
-    }
-    return _DataRow(
-      label: 'TCP · Google :${result['port'] ?? 80}',
-      value: result['ok'] == true
-          ? 'Connected · ${_milliseconds(result['connectMs'])}'
-          : 'Failed',
+    final ran = result is Map<String, dynamic> && result['ran'] == true;
+    final ok = ran && result['ok'] == true;
+    final label = 'Google TCP :${ran ? result['port'] ?? 80 : 80}';
+    final value = !ran
+        ? 'Not run'
+        : ok
+        ? 'Success ${_milliseconds(result['connectMs'])}'
+        : 'Failed';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 5,
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 5,
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+                color: ran
+                    ? (ok
+                          ? CupertinoColors.systemGreen.resolveFrom(context)
+                          : CupertinoColors.systemRed.resolveFrom(context))
+                    : null,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TcpSummary extends StatelessWidget {
+  const _TcpSummary({required this.result});
+
+  final dynamic result;
+
+  @override
+  Widget build(BuildContext context) {
+    final ran = result is Map<String, dynamic> && result['ran'] == true;
+    final ok = ran && result['ok'] == true;
+    final style = CupertinoTheme.of(context).textTheme.textStyle;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Google DNS + TCP',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: style.copyWith(
+                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            !ran
+                ? 'Not run'
+                : ok
+                ? 'Success'
+                : 'Failed',
+            maxLines: 1,
+            softWrap: false,
+            style: style.copyWith(
+              color: ran
+                  ? (ok
+                        ? CupertinoColors.systemGreen.resolveFrom(context)
+                        : CupertinoColors.systemRed.resolveFrom(context))
+                  : null,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -954,10 +1137,10 @@ class _StunRow extends StatelessWidget {
             child: _PacketDistributionBar(received: received, sent: sent),
           ),
         ),
-        _DataRow(
-          label: 'Packets',
-          value:
-              '$received/$sent received · ${_percent(result['lossPct'])}% loss',
+        _StunPacketsRow(
+          received: received,
+          sent: sent,
+          lossPct: result['lossPct'],
         ),
         _DataRow(
           label: 'RTT average',
@@ -974,6 +1157,64 @@ class _StunRow extends StatelessWidget {
               '${_packetCount(result['outOfOrder'])} (${_percent(result['outOfOrderPct'])}%)',
         ),
       ],
+    );
+  }
+}
+
+class _StunPacketsRow extends StatelessWidget {
+  const _StunPacketsRow({
+    required this.received,
+    required this.sent,
+    required this.lossPct,
+  });
+
+  final int received;
+  final int sent;
+  final dynamic lossPct;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = CupertinoTheme.of(context).textTheme.textStyle;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 4,
+            child: Text(
+              'Packets',
+              style: style.copyWith(
+                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 6,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: '$received/$sent received · '),
+                    TextSpan(
+                      text: '${_percent(lossPct)}%',
+                      style: style.copyWith(
+                        color: _lossColor(context, lossPct),
+                      ),
+                    ),
+                    const TextSpan(text: ' loss'),
+                  ],
+                ),
+                softWrap: false,
+                textAlign: TextAlign.right,
+                style: style,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1028,17 +1269,18 @@ class _PingSummaryRow extends StatelessWidget {
     final ran = ping is Map<String, dynamic> && ping['ran'] == true;
     final received = ran ? _packetCount(ping['received']) : 0;
     final sent = ran ? _packetCount(ping['sent']) : 0;
-    final failed = ran && received == 0;
     final status = !ran
         ? 'Not run'
-        : failed
+        : ran && received == 0
         ? 'Failed'
         : '$received/$sent';
-    final color = failed
+    final color = ran && received == 0
         ? CupertinoColors.systemRed.resolveFrom(context)
-        : ran && received > 0
+        : ran && received > 0 && received == sent
         ? CupertinoColors.systemGreen.resolveFrom(context)
-        : null;
+        : ran && received > 0
+        ? CupertinoColors.systemYellow.resolveFrom(context)
+        : CupertinoColors.secondaryLabel.resolveFrom(context);
     final latency = ran && received > 0 ? _milliseconds(ping['rttAvgMs']) : '—';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1047,21 +1289,31 @@ class _PingSummaryRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: CupertinoTheme.of(context).textTheme.textStyle,
+              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+              ),
             ),
           ),
-          Text(
-            status,
-            style: CupertinoTheme.of(context).textTheme.textStyle
-                .copyWith(color: color),
+          SizedBox(
+            width: 52,
+            child: Text(
+              status,
+              textAlign: TextAlign.right,
+              style: CupertinoTheme.of(context).textTheme.textStyle
+                  .copyWith(color: color),
+            ),
           ),
           const SizedBox(width: 12),
-          Text(
-            latency,
-            style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
-              color: ran && received > 0
-                  ? CupertinoColors.systemGreen.resolveFrom(context)
-                  : null,
+          SizedBox(
+            width: 64,
+            child: Text(
+              latency,
+              textAlign: TextAlign.right,
+              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+                color: ran && received > 0
+                    ? CupertinoColors.systemGreen.resolveFrom(context)
+                    : null,
+              ),
             ),
           ),
         ],
@@ -1086,19 +1338,42 @@ class _StunSummary extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              'STUN',
-              style: CupertinoTheme.of(context).textTheme.textStyle,
+              'Loss',
+              style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
+                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+              ),
             ),
           ),
           if (ran)
-            SizedBox(
-              width: 120,
-              child: Semantics(
-                label:
-                    '$received of $sent packets received; ${_percent(result['lossPct'])}% loss',
-                child: ExcludeSemantics(
-                  child: _PacketDistributionBar(received: received, sent: sent),
-                ),
+            Expanded(
+              flex: 4,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      label:
+                          '$received of $sent packets received; ${_percent(result['lossPct'])}% loss',
+                      child: ExcludeSemantics(
+                        child: _PacketDistributionBar(
+                          received: received,
+                          sent: sent,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 48,
+                    child: Text(
+                      '${_percent(result['lossPct'])}%',
+                      textAlign: TextAlign.right,
+                      style: CupertinoTheme.of(context).textTheme.textStyle
+                          .copyWith(
+                            color: _lossColor(context, result['lossPct']),
+                          ),
+                    ),
+                  ),
+                ],
               ),
             )
           else
@@ -1149,6 +1424,7 @@ class _RawDhcpOptionsState extends State<_RawDhcpOptions> {
   Widget build(BuildContext context) {
     final options = widget.options;
     if (options is! List || options.isEmpty) return const SizedBox.shrink();
+    final uniqueOptions = _uniqueDhcpOptions(options);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1161,7 +1437,7 @@ class _RawDhcpOptionsState extends State<_RawDhcpOptions> {
             children: [
               Expanded(
                 child: Text(
-                  'Raw DHCP options (${options.length})',
+                  'Raw DHCP options (${uniqueOptions.length})',
                   style: CupertinoTheme.of(context).textTheme.textStyle,
                 ),
               ),
@@ -1175,13 +1451,78 @@ class _RawDhcpOptionsState extends State<_RawDhcpOptions> {
           ),
         ),
         if (_expanded)
-          for (final item in options)
-            if (item is Map<String, dynamic>)
-              _DataRow(
-                label:
-                    'Option ${item['code']} · ${item['originalLength']} bytes${item['truncated'] == true ? ' (truncated)' : ''}',
-                value: _text(item['valueHex']),
-              ),
+          for (final item in uniqueOptions) _DhcpOptionRow(item: item),
+      ],
+    );
+  }
+}
+
+List<Map<String, dynamic>> _uniqueDhcpOptions(List<dynamic> options) {
+  final seen = <String>{};
+  final unique = <Map<String, dynamic>>[];
+  for (final item in options) {
+    if (item is! Map<String, dynamic>) continue;
+    final key = [
+      item['code'],
+      item['originalLength'],
+      item['truncated'],
+      item['valueHex'],
+    ].join('|');
+    if (seen.add(key)) unique.add(item);
+  }
+  return unique;
+}
+
+String _dhcpOptionTitle(Map<String, dynamic> item) {
+  final code = item['code'];
+  return code is int ? dhcp4OptionName(code) : 'DHCP option';
+}
+
+String _dhcpOptionValue(Map<String, dynamic> item) {
+  final raw = _text(item['valueHex']);
+  final code = item['code'];
+  if (item['truncated'] == true || code is! int || raw == '—') return raw;
+  final compactHex = raw.replaceAll(RegExp(r'\s+'), '');
+  if (compactHex.length.isOdd ||
+      !RegExp(r'^[0-9a-fA-F]*$').hasMatch(compactHex)) {
+    return raw;
+  }
+  final bytes = [
+    for (var index = 0; index < compactHex.length; index += 2)
+      int.parse(compactHex.substring(index, index + 2), radix: 16),
+  ];
+  final originalLength = item['originalLength'];
+  if (originalLength is int && bytes.length != originalLength) return raw;
+  final decoded = decodeDhcp4OptionValue(code, bytes);
+  return decoded.contains('(malformed length') ? raw : decoded;
+}
+
+class _DhcpOptionRow extends StatelessWidget {
+  const _DhcpOptionRow({required this.item});
+
+  final Map<String, dynamic> item;
+
+  @override
+  Widget build(BuildContext context) {
+    final length = item['originalLength'];
+    final details = [
+      if (length is int) '$length bytes',
+      if (item['truncated'] == true) 'truncated',
+    ].join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            _dhcpOptionTitle(item),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: CupertinoTheme.of(context).textTheme.textStyle,
+          ),
+        ),
+        if (details.isNotEmpty) _DataRow(label: 'Length', value: details),
+        _DataRow(label: 'Value', value: _dhcpOptionValue(item)),
       ],
     );
   }
@@ -1201,7 +1542,7 @@ class _ExternalIpRow extends StatelessWidget {
       if (result['ipv4Ok'] == true && _text(result['ipv4']) != '—')
         'IPv4 ${result['ipv4']}',
       if (result['ipv6Ok'] == true && _text(result['ipv6']) != '—')
-        'IPv6 ${result['ipv6']}',
+        'IPv6 ${_text(result['ipv6'])}',
     ];
     return _DataRow(
       label: 'External IP',
@@ -1468,7 +1809,7 @@ class _ErrorBanner extends StatelessWidget {
 
 String _text(dynamic value) {
   if (value == null || value == '') return '—';
-  return value.toString();
+  return formatIpv6Literal(value.toString());
 }
 
 String _duration(dynamic value) {
@@ -1485,6 +1826,13 @@ String _milliseconds(dynamic value) =>
     value is num ? '${value.toStringAsFixed(1)} ms' : '—';
 
 String _percent(dynamic value) => value is num ? value.toStringAsFixed(1) : '—';
+
+Color _lossColor(BuildContext context, dynamic value) {
+  if (value is! num) return CupertinoColors.secondaryLabel.resolveFrom(context);
+  if (value >= 100) return CupertinoColors.systemRed.resolveFrom(context);
+  if (value >= 3) return CupertinoColors.systemYellow.resolveFrom(context);
+  return CupertinoColors.systemGreen.resolveFrom(context);
+}
 
 String _rttRange(dynamic min, dynamic max) => min is num && max is num
     ? '${_milliseconds(min)}–${_milliseconds(max)}'

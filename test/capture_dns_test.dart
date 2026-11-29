@@ -59,7 +59,7 @@ void main() {
     expect(decoded.details['answer2'], contains('target _demo._tcp.local'));
     expect(decoded.details['answer3'], contains('k=v'));
     expect(decoded.details['answer4'], contains('192.0.2.8'));
-    expect(decoded.details['answer5'], contains('2001:db8'));
+    expect(decoded.details['answer5'], contains('2001:db8::8'));
   });
 
   test('retains header and reports bad compression and truncated RDATA', () {

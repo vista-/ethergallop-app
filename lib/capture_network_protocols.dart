@@ -1,4 +1,6 @@
 /// Small bounded decoders for common link and routing control packets.
+import 'ipv6_format.dart';
+
 class NetworkPacketDecode {
   const NetworkPacketDecode(this.protocol, this.summary, this.details);
   final String protocol, summary;
@@ -53,6 +55,8 @@ String _lldpId(
             .join(':')
       : subtype == networkSubtype && n == 6 && b[p + 1] == 1
       ? _ip4(b, p + 2)
+      : subtype == networkSubtype && n == 18 && b[p + 1] == 2
+      ? formatIpv6Bytes(b, p + 2)
       : subtype == networkSubtype
       ? b
             .skip(p + 1)

@@ -145,6 +145,14 @@ CaptureDecodedPacket decodeFrame(Uint8List frame) => decodeCapturePacket(
 );
 
 void main() {
+  test('exports DHCPv4 option names and value decoding', () {
+    expect(dhcp4OptionName(53), 'Message Type (0x35)');
+    expect(dhcp4OptionName(200), 'Option 200 (0xc8)');
+    expect(decodeDhcp4OptionValue(53, [3]), 'Request (0x03)');
+    expect(decodeDhcp4OptionValue(6, [8, 8, 8, 8]), '8.8.8.8');
+    expect(decodeDhcp4OptionValue(200, [0xab, 0xcd]), 'ab cd');
+  });
+
   test('status validates exact length, version, and active value', () {
     final bytes = Uint8List(32)
       ..[0] = 1
@@ -416,7 +424,7 @@ void main() {
     final packet = decodeFrame(frame);
     expect(packet.details['tlv.0.Preference (0x0007)'], '5');
     expect(packet.details['tlv.1.Elapsed Time (0x0008)'], '42');
-    expect(packet.details['tlv.2.DNS Servers (0x0017)'], '0:0:0:0:0:0:0:1');
+    expect(packet.details['tlv.2.DNS Servers (0x0017)'], '::1');
     expect(packet.details['tlv.3.Rapid Commit (0x000e)'], 'Enabled');
     expect(packet.details['tlv.4.Option 99 (0x0063)'], 'aa bb');
 
@@ -729,7 +737,7 @@ void main() {
       expect(decoded.protocol, 'UDP');
       expect(decoded.networkLayer, 'IPv6');
       expect(decoded.sourcePort, 8080);
-      expect(decoded.destinationAddress, '0:0:0:0:0:0:0:2');
+      expect(decoded.destinationAddress, '::2');
       frame[18] = 0;
       frame[19] = 0;
       decoded = decodeCapturePacket(packet());
@@ -1012,6 +1020,15 @@ void main() {
       expect(lldp.details['portId'], contains('eth0'));
       expect(lldp.details['ttl'], '120 seconds');
       expect(lldp.details['systemName'], 'sw1');
+
+      final ipv6Chassis = decode([
+        ...List<int>.filled(12, 0),
+        0x88,
+        0xcc,
+        ...tlv(1, [5, 2, 0x20, 1, 0x0d, 0xb8, ...List<int>.filled(11, 0), 1]),
+        ...tlv(0, []),
+      ]);
+      expect(ipv6Chassis.details['chassisId'], contains('2001:db8::1'));
 
       final cdpPayload = [
         0xaa,

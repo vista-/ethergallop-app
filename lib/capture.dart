@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'capture_network_protocols.dart';
 import 'capture_dns.dart';
+import 'ipv6_format.dart';
 
 const int _u32 = 0xffffffff;
 
@@ -612,16 +613,8 @@ CaptureDecodedPacket _decodeV6(
       null,
     );
   }
-  String addr(int o) {
-    final a = <String>[];
-    for (var i = 0; i < 16; i += 2) {
-      a.add(_be16(b, o + i).toRadixString(16));
-    }
-    return a.join(':');
-  }
-
-  final s = addr(p + 8),
-      d = addr(p + 24),
+  final s = formatIpv6Bytes(b, p + 8),
+      d = formatIpv6Bytes(b, p + 24),
       end = (p + 40 + _be16(b, p + 4)).clamp(p + 40, b.length).toInt();
   var nh = b[p + 6], q = p + 40, depth = 0;
   while (<int>{0, 43, 60, 51, 44, 135, 139, 140}.contains(nh) && depth++ < 8) {
@@ -1135,7 +1128,10 @@ String _ipv4Options(List<int> bytes) => List.generate(
   (i) => bytes.skip(i * 4).take(4).join('.'),
 ).join(', ');
 
-String _dhcp4OptionValue(int code, List<int> value) {
+String dhcp4OptionName(int code) =>
+    '${_dhcp4Options[code] ?? 'Option $code'} (0x${code.toRadixString(16).padLeft(2, '0')})';
+
+String decodeDhcp4OptionValue(int code, List<int> value) {
   String malformed() =>
       '${_hexBytes(value)} (malformed length ${value.length})';
   if (code == 1 || code == 54)
@@ -1342,14 +1338,10 @@ CaptureDecodedPacket _decodeDhcpV4(
           '${optionNames.join(', ')}${optionNames.isEmpty ? '' : '; '}Incomplete ${_dhcp4Options[code] ?? 'option $code'}: value truncated';
       break;
     }
-    optionNames.add(
-      '${_dhcp4Options[code] ?? 'Option $code'} (0x${code.toRadixString(16).padLeft(2, '0')})',
-    );
+    optionNames.add(dhcp4OptionName(code));
     final value = b.sublist(q, q + length);
-    optionDetails['tlv.$optionIndex.${optionNames.last}'] = _dhcp4OptionValue(
-      code,
-      value,
-    );
+    optionDetails['tlv.$optionIndex.${optionNames.last}'] =
+        decodeDhcp4OptionValue(code, value);
     optionIndex++;
     if (code == 53 && length == 1) {
       final type = _dhcp4Types[value[0]];
@@ -1460,8 +1452,7 @@ CaptureDecodedPacket _decodeDhcpV6(
   return out('DHCPv6', s, dst, 'DHCPv6 ${d['messageType']}', d, sp, dp);
 }
 
-String _ipv6Address(List<int> b, int p) =>
-    List.generate(8, (i) => _be16(b, p + i * 2).toRadixString(16)).join(':');
+String _ipv6Address(List<int> b, int p) => formatIpv6Bytes(b, p);
 
 const _ipProtocolNames = <int, String>{
   1: 'ICMP',

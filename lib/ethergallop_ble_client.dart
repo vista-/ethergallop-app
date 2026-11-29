@@ -119,6 +119,10 @@ class EtherGallopBleClient extends EtherGallopClient {
   int? _configuredGeneration;
   String? _activeDeviceId;
   int? _revisionBeforeCommand;
+  String? _netdiagBeforeCommand;
+  bool _diagnosticsInFlight = false;
+  Timer? _diagnosticsTimeoutTimer;
+  bool? _reportedDiagnosticsReady;
 
   StreamSubscription<BleStatus>? _statusSubscription;
   StreamSubscription<ConnectionStateUpdate>? _connectionEventsSubscription;
@@ -244,6 +248,12 @@ class EtherGallopBleClient extends EtherGallopClient {
     _reportSnapshotReady = false;
     _sessionReportRevision = null;
     _revisionBeforeCommand = null;
+    _netdiagBeforeCommand = null;
+    _diagnosticsRequested = false;
+    _diagnosticsInFlight = false;
+    _diagnosticsTimeoutTimer?.cancel();
+    _diagnosticsTimeoutTimer = null;
+    _reportedDiagnosticsReady = null;
     _scanTimer?.cancel();
     await _scanSubscription?.cancel();
     await _connectionSubscription?.cancel();
@@ -346,6 +356,11 @@ class EtherGallopBleClient extends EtherGallopClient {
     _report = null;
     _errorMessage = null;
     _diagnosticsRequested = false;
+    _diagnosticsInFlight = false;
+    _diagnosticsTimeoutTimer?.cancel();
+    _diagnosticsTimeoutTimer = null;
+    _netdiagBeforeCommand = null;
+    _reportedDiagnosticsReady = null;
     notifyListeners();
 
     _connectionSubscription = _ble
@@ -385,6 +400,12 @@ class EtherGallopBleClient extends EtherGallopClient {
               _reportSnapshotReady = false;
               _sessionReportRevision = null;
               _revisionBeforeCommand = null;
+              _netdiagBeforeCommand = null;
+              _diagnosticsRequested = false;
+              _diagnosticsInFlight = false;
+              _diagnosticsTimeoutTimer?.cancel();
+              _diagnosticsTimeoutTimer = null;
+              _reportedDiagnosticsReady = null;
               _fetchingReport = false;
               unawaited(_reportSubscription?.cancel());
               _errorMessage = update.failure == null
@@ -403,6 +424,13 @@ class EtherGallopBleClient extends EtherGallopClient {
             unawaited(_captureSubscription?.cancel());
             _captureSubscription = null;
             _report = null;
+            _revisionBeforeCommand = null;
+            _netdiagBeforeCommand = null;
+            _diagnosticsRequested = false;
+            _diagnosticsInFlight = false;
+            _diagnosticsTimeoutTimer?.cancel();
+            _diagnosticsTimeoutTimer = null;
+            _reportedDiagnosticsReady = null;
             _errorMessage = _connectionFailureMessage(name, error);
             _scheduleReconnect(id, name);
           },
@@ -1258,8 +1286,27 @@ class EtherGallopBleClient extends EtherGallopClient {
   Future<void> runDiagnostics() async {
     final id = _activeDeviceId;
     final generation = _connectionGeneration;
-    if (_status != DeviceStatus.connected || id == null) return;
+    if (_status != DeviceStatus.connected ||
+        id == null ||
+        _diagnosticsInFlight) {
+      return;
+    }
     final previousRevision = _report?.revision;
+    _diagnosticsInFlight = true;
+    _diagnosticsRequested = true;
+    _revisionBeforeCommand = previousRevision;
+    _netdiagBeforeCommand = _diagnosticsFingerprint(_report);
+    _diagnosticsTimeoutTimer?.cancel();
+    _diagnosticsTimeoutTimer = Timer(const Duration(seconds: 60), () {
+      if (!_diagnosticsInFlight) return;
+      _diagnosticsRequested = false;
+      _diagnosticsInFlight = false;
+      _revisionBeforeCommand = null;
+      _netdiagBeforeCommand = null;
+      _diagnosticsTimeoutTimer = null;
+      notifyListeners();
+    });
+    notifyListeners();
     try {
       await _ble.writeCharacteristicWithResponse(
         QualifiedCharacteristic(
@@ -1270,12 +1317,16 @@ class EtherGallopBleClient extends EtherGallopClient {
         value: utf8.encode('netdiag'),
       );
       if (generation != _connectionGeneration) return;
-      _revisionBeforeCommand = previousRevision;
-      _diagnosticsRequested = _report?.revision == previousRevision;
       _errorMessage = null;
       notifyListeners();
     } catch (error) {
       if (generation == _connectionGeneration) {
+        _diagnosticsRequested = false;
+        _diagnosticsInFlight = false;
+        _diagnosticsTimeoutTimer?.cancel();
+        _diagnosticsTimeoutTimer = null;
+        _revisionBeforeCommand = null;
+        _netdiagBeforeCommand = null;
         _setError('Could not start diagnostics: $error');
       }
     }
@@ -1415,13 +1466,42 @@ class EtherGallopBleClient extends EtherGallopClient {
   }
 
   void _setReport(EtherGallopReport report) {
-    if (_diagnosticsRequested && report.revision != _revisionBeforeCommand) {
+    if (_diagnosticsRequested &&
+        report.revision != _revisionBeforeCommand &&
+        _diagnosticsFingerprint(report) != _netdiagBeforeCommand &&
+        report.section('netdiag') != null) {
       _diagnosticsRequested = false;
+      _diagnosticsInFlight = false;
+      _diagnosticsTimeoutTimer?.cancel();
+      _diagnosticsTimeoutTimer = null;
       _revisionBeforeCommand = null;
+      _netdiagBeforeCommand = null;
     }
+    final diagnosticsReady = report.linkUp && report.ipv4Configured;
+    final wasDiagnosticsReady = _reportedDiagnosticsReady;
+    _reportedDiagnosticsReady = diagnosticsReady;
     _report = report;
     _errorMessage = null;
     notifyListeners();
+    if (diagnosticsReady && wasDiagnosticsReady != true) {
+      _maybeRunAutoDiagnostics();
+    }
+  }
+
+  void _maybeRunAutoDiagnostics() {
+    if (_status != DeviceStatus.connected ||
+        _activeDeviceId == null ||
+        _report?.linkUp != true ||
+        _report?.ipv4Configured != true ||
+        _diagnosticsInFlight) {
+      return;
+    }
+    unawaited(runDiagnostics());
+  }
+
+  String? _diagnosticsFingerprint(EtherGallopReport? report) {
+    final diagnostics = report?.section('netdiag');
+    return diagnostics == null ? null : jsonEncode(diagnostics);
   }
 
   void _setError(String message) {
@@ -1466,6 +1546,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     _captureSettlingTimer?.cancel();
     _captureExpiryTimer?.cancel();
     _captureNotifyTimer?.cancel();
+    _diagnosticsTimeoutTimer?.cancel();
     unawaited(_statusSubscription?.cancel());
     unawaited(_connectionEventsSubscription?.cancel());
     unawaited(_scanSubscription?.cancel());

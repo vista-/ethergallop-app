@@ -218,8 +218,31 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: row, matching: find.text('IPv4')),
+      find.descendant(of: row, matching: find.text('#1 · IPv4')),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('Src')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('Dst')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.byIcon(CupertinoIcons.arrow_right),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('MAC 06:00:00:00:00:01')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('IP 192.0.2.1')),
+      findsNothing,
     );
     expect(find.descendant(of: row, matching: find.text('RX')), findsOneWidget);
     await tester.tap(row);
@@ -231,16 +254,16 @@ void main() {
     expect(find.text('Destination IP'), findsOneWidget);
     expect(find.text('IP protocol'), findsOneWidget);
     expect(find.text('IP version'), findsOneWidget);
-    expect(find.text('06:00:00:00:00:01'), findsOneWidget);
-    expect(find.text('02:00:00:00:00:02'), findsOneWidget);
-    expect(find.text('192.0.2.1'), findsOneWidget);
-    expect(find.text('198.51.100.2'), findsOneWidget);
+    expect(find.text('06:00:00:00:00:01'), findsWidgets);
+    expect(find.text('02:00:00:00:00:02'), findsWidgets);
+    expect(find.text('192.0.2.1'), findsWidgets);
+    expect(find.text('198.51.100.2'), findsWidgets);
     expect(find.text('TCP (0x06)'), findsWidgets);
     expect(find.text('RX'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('non-IP capture rows keep aligned MACs without IP labels', (
+  testWidgets('non-IP capture rows keep aligned MACs without prefixes', (
     tester,
   ) async {
     final client = _captureFixtureClient(packetCount: 1);
@@ -290,12 +313,12 @@ void main() {
     await _mountCaptureTab(tester, client);
     final row = find.byKey(const ValueKey('capture-packet-1'));
     expect(
-      find.descendant(of: row, matching: find.text('Ethernet')),
+      find.descendant(of: row, matching: find.text('#1 · Ethernet')),
       findsOneWidget,
     );
     expect(
       find.descendant(of: row, matching: find.textContaining('MAC ')),
-      findsNWidgets(2),
+      findsNothing,
     );
     expect(
       find.descendant(of: row, matching: find.textContaining('IP ')),
@@ -631,6 +654,74 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('capture lists newest packets first with sequence labels', (
+    tester,
+  ) async {
+    final client = _captureFixtureClient(packetCount: 3);
+    await _mountCaptureTab(tester, client);
+
+    double rowTop(int sequence) =>
+        tester.getTopLeft(find.byKey(ValueKey('capture-packet-$sequence'))).dy;
+    expect(rowTop(3), lessThan(rowTop(2)));
+    expect(rowTop(2), lessThan(rowTop(1)));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('capture-packet-3')),
+        matching: find.text('#3 · IPv4'),
+      ),
+      findsOneWidget,
+    );
+
+    client.captureRecordsValue = _captureFixtureClient(packetCount: 4)
+        .captureRecordsValue;
+    client.notifyListeners();
+    await tester.pump();
+    expect(rowTop(4), lessThan(rowTop(3)));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('capture holds viewed packets until returning to live', (
+    tester,
+  ) async {
+    final client = _captureFixtureClient(packetCount: 12);
+    await _mountCaptureTab(tester, client);
+    expect(find.byType(CupertinoScrollbar), findsOneWidget);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final liveButton = find.byKey(const ValueKey('capture-jump-to-live'));
+    expect(liveButton, findsOneWidget);
+    expect(tester.widget<CNButton>(liveButton).label, ' Live');
+    expect(
+      tester.widget<CNButton>(liveButton).customIcon,
+      CupertinoIcons.chevron_up,
+    );
+    expect(tester.widget<CNButton>(liveButton).config.customIconSize, 14);
+    expect(
+      tester.widget<CNButton>(liveButton).config.style,
+      CNButtonStyle.glass,
+    );
+
+    client.captureRecordsValue = _captureFixtureClient(packetCount: 13)
+        .captureRecordsValue;
+    client.notifyListeners();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('capture-packet-13')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('capture-jump-to-live')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('capture-jump-to-live')), findsNothing);
+    expect(find.byKey(const ValueKey('capture-packet-13')), findsOneWidget);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('capture-jump-to-live')), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1000));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('capture-jump-to-live')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'capture counts remain readable for large totals on narrow view',
     (tester) async {
@@ -717,12 +808,85 @@ void main() {
     expect(find.text('DHCP IP'), findsOneWidget);
     expect(find.text('No diagnostics report yet.'), findsOneWidget);
     expect(find.text('No tester connected'), findsOneWidget);
+    expect(
+      tester
+          .widget<CupertinoButton>(
+            find.ancestor(
+              of: find.text('Flush Address'),
+              matching: find.byType(CupertinoButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<CupertinoButton>(
+            find.ancestor(
+              of: find.text('Run diagnostics'),
+              matching: find.byType(CupertinoButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
 
     await tester.tap(find.text('Find tester'));
     await tester.pump();
 
     expect(client.scanStarted, isTrue);
     expect(find.text('Stop scanning'), findsOneWidget);
+  });
+
+  testWidgets('DHCP option details deduplicate and decode readable values', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final dnsOption = {
+      'code': 6,
+      'originalLength': 4,
+      'truncated': false,
+      'valueHex': 'c0000235',
+    };
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..currentReport = EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': true,
+          'ipv4Configured': true,
+          'dhcp': {
+            'valid': true,
+            'ip': '192.0.2.10',
+            'rawOptions': [
+              dnsOption,
+              Map<String, dynamic>.from(dnsOption),
+              {
+                'code': 15,
+                'originalLength': 4,
+                'truncated': true,
+                'valueHex': '65 64',
+              },
+            ],
+          },
+        },
+      );
+    await tester.pumpWidget(MyApp(client: client));
+    await tester.tap(find.text('Connectivity'));
+    await tester.pumpAndSettle();
+    expect(find.text('Raw DHCP options (2)'), findsOneWidget);
+    await tester.tap(find.text('Raw DHCP options (2)'));
+    await tester.pumpAndSettle();
+    expect(find.text('DNS Servers (0x06)'), findsOneWidget);
+    expect(find.text('4 bytes'), findsOneWidget);
+    expect(find.text('192.0.2.53'), findsOneWidget);
+    expect(find.text('Domain Name (0x0f)'), findsOneWidget);
+    expect(find.text('4 bytes · truncated'), findsOneWidget);
+    expect(find.text('65 64'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('shows the dashboard on an 11-inch iPad portrait viewport', (
@@ -900,7 +1064,12 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final client = _FakeEtherGallopClient().._status = DeviceStatus.connected;
+      final client = _FakeEtherGallopClient()
+        .._status = DeviceStatus.connected
+        ..currentReport = const EtherGallopReport(
+          revision: 1,
+          data: {'linkUp': true, 'ipv4Configured': true},
+        );
       await tester.pumpWidget(MyApp(client: client));
 
       Finder buttonClip(String label) => find
@@ -920,6 +1089,7 @@ void main() {
 
       expect(client.diagnosticsRequested, isTrue);
       expect(find.text('Run diagnostics'), findsOneWidget);
+      expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
       expect(
         tester
             .widget<CupertinoButton>(
@@ -1028,9 +1198,66 @@ void main() {
       ),
     );
     expectContinuousButton('Turn Link On');
+    expect(
+      tester
+          .widget<CupertinoButton>(
+            find.ancestor(
+              of: find.text('Flush Address'),
+              matching: find.byType(CupertinoButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<CupertinoButton>(
+            find.ancestor(
+              of: find.text('Run diagnostics'),
+              matching: find.byType(CupertinoButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
     await tester.tap(find.text('Turn Link On'));
     await tester.pump();
     expect(client.linkEnabledCalls, [false, true]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('link-up connectivity refresh shows bounded native progress', (
+    tester,
+  ) async {
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {'linkUp': false, 'ipv4Configured': false},
+      );
+    await tester.pumpWidget(MyApp(client: client));
+    expect(find.text('Updating connectivity'), findsNothing);
+    client.publishReport(
+      const EtherGallopReport(
+        revision: 2,
+        data: {'linkUp': true, 'ipv4Configured': false},
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Updating connectivity'), findsOneWidget);
+    expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
+    client.publishReport(
+      const EtherGallopReport(
+        revision: 3,
+        data: {
+          'linkUp': true,
+          'ipv4Configured': true,
+          'dhcp': {'valid': true},
+        },
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Updating connectivity'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1145,6 +1372,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('dashboard shortens external IPv6 addresses', (tester) async {
+    final client = _FakeEtherGallopClient()
+      ..currentReport = EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': true,
+          'ipv4Configured': true,
+          'netdiag': {
+            'externalIp': {
+              'ran': true,
+              'ipv6Ok': true,
+              'ipv6': '2001:0DB8:0:0:0:0:0:1',
+            },
+          },
+        },
+      );
+    await tester.pumpWidget(MyApp(client: client));
+    await tester.tap(find.text('IP diagnostics'));
+    await tester.pumpAndSettle();
+    expect(find.text('IPv6 2001:db8::1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('structures ping and STUN packet diagnostics', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
@@ -1176,6 +1426,7 @@ void main() {
               'jitterMs': 2,
             },
             'pingGoogle': {'ran': true, 'received': 0, 'sent': 3},
+            'tcpGoogle80': {'ran': true, 'ok': false, 'port': 80},
             'stun': {
               'ran': true,
               'received': 2,
@@ -1194,7 +1445,25 @@ void main() {
 
     await tester.pumpWidget(MyApp(client: client));
 
+    expect(find.text('Loss'), findsOneWidget);
+    expect(find.text('50.0%'), findsOneWidget);
+    final summaryLossBar = find.byKey(
+      const ValueKey('stun-packet-distribution-bar'),
+    );
+    expect(tester.getSize(summaryLossBar).width, greaterThan(180));
+    final summaryLabel = tester.widget<Text>(find.text('Google DNS+TCP'));
+    expect(summaryLabel.maxLines, 1);
+    expect(summaryLabel.softWrap, isFalse);
+    expect(tester.getSize(find.text('Google DNS+TCP')).height, lessThan(25));
+    expect(
+      tester.widget<Text>(find.text('50.0%')).style!.color,
+      CupertinoColors.systemYellow.resolveFrom(
+        tester.element(find.text('50.0%')),
+      ),
+    );
     expect(find.text('Failed'), findsOneWidget);
+    expect(find.text('Google DNS+TCP'), findsOneWidget);
+    expect(find.text('Google ping'), findsNothing);
     expect(find.text('2.5 ms'), findsOneWidget);
     expect(find.text('25.0 ms'), findsOneWidget);
     await tester.tap(find.text('IP diagnostics'));
@@ -1223,6 +1492,18 @@ void main() {
     expect(find.text('RTT range'), findsNWidgets(4));
     expect(find.text('Jitter'), findsNWidgets(4));
     expect(find.text('2/4 received · 50.0% loss'), findsOneWidget);
+    expect(find.text('TCP · Google :80'), findsOneWidget);
+    final tcpLabel = tester.widget<Text>(find.text('TCP · Google :80'));
+    expect(tcpLabel.maxLines, 1);
+    expect(tcpLabel.softWrap, isFalse);
+    expect(tester.getSize(find.text('TCP · Google :80')).height, lessThan(25));
+    final tcpStatus = tester.widget<Text>(find.text('Failed').last);
+    expect(
+      tcpStatus.style!.color,
+      CupertinoColors.systemRed.resolveFrom(
+        tester.element(find.text('Failed').last),
+      ),
+    );
     expect(
       find.bySemanticsLabel('2 of 4 packets received; 50.0% loss'),
       findsOneWidget,
@@ -1243,6 +1524,45 @@ void main() {
       0.5,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Google DNS and TCP summary follows TCP result status', (
+    tester,
+  ) async {
+    final client = _FakeEtherGallopClient();
+    EtherGallopReport report(Map<String, Object> tcp) => EtherGallopReport(
+      revision: 1,
+      data: {
+        'linkUp': true,
+        'ipv4Configured': true,
+        'netdiag': {'tcpGoogle80': tcp},
+      },
+    );
+    client.currentReport = report({'ran': false});
+    await tester.pumpWidget(MyApp(client: client));
+    expect(find.text('Not run'), findsWidgets);
+
+    client.currentReport = report({'ran': true, 'ok': true});
+    client.notifyListeners();
+    await tester.pump();
+    expect(find.text('Connected'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text('Connected')).style!.color,
+      CupertinoColors.systemGreen.resolveFrom(
+        tester.element(find.text('Connected')),
+      ),
+    );
+
+    client.currentReport = report({'ran': true, 'ok': false});
+    client.notifyListeners();
+    await tester.pump();
+    expect(find.text('Failed'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text('Failed')).style!.color,
+      CupertinoColors.systemRed.resolveFrom(
+        tester.element(find.text('Failed')),
+      ),
+    );
   });
 
   testWidgets('shows a friendly disconnected state and message', (
