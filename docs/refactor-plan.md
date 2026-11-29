@@ -77,7 +77,9 @@ The BLE adapter owns plugin calls and GATT lifecycle.
 Widgets own layout, input controls, navigation, and scroll position.
 The app root owns client creation and disposal.
 
-Use `ChangeNotifier` unless the owner selects another state library.
+Use `ChangeNotifier` for this refactor.
+The app has little stored state, and the current controllers already use it.
+Do not add Riverpod or BLoC without a new state need.
 Do not add a package for this refactor without a measured need.
 Create a controller only when a page has state or behavior that needs a non-widget test.
 Keep one source of truth for each state value.
@@ -141,7 +143,10 @@ Do not edit the three pre-existing handover changes.
 | R5e | Move shared dashboard widgets into a common view file. | Feature panels use common views without cross-feature imports. | Complete |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Complete |
 | R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Complete after public API audit |
-| R8 | Prepare Android configuration and platform views after owner decisions. | Android BLE and share work on a device. | Decision pending |
+| R8a | Add a Material app shell on Android. | Platform widget tests pass. iOS shell stays stable. | Ready |
+| R8b | Add Material views for Status, Route, and Capture. | Feature tests pass on Android and iOS. | Ready after R8a |
+| R8c | Add Android Bluetooth permissions and runtime request flow. | Permission states work on an Android device. | Ready after R8b |
+| R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets app ID and signing. | Device and owner work needed |
 
 ## Verification for each chunk
 
@@ -157,13 +162,11 @@ Check Bluetooth permission prompts, bonding, long GATT reads, MTU 23, reconnecti
 Check PDF and PCAP sharing on both platforms.
 Check large text, dark mode, screen reader labels, and narrow screens.
 
-## Open architecture decisions
+## Architecture decisions
 
-1. Should Android use a Material layout or the current Cupertino layout?
-2. Should the app keep `ChangeNotifier` or adopt a named state library?
-
-Shared logic work can proceed while these decisions remain open.
-Record the answers here before platform view work starts.
+- Android uses Material controls. iOS keeps Cupertino controls. Both views must look native.
+- Shared feature logic keeps `ChangeNotifier`. State needs do not justify a new package.
+- BLoC is outside this refactor.
 
 ## Android delivery checks
 
@@ -173,7 +176,7 @@ Confirm the application ID and signing owner before a release build.
 The [native control package metadata](https://pub.dev/api/packages/cupertino_native_better/versions/2.14.0) declares iOS and macOS plugins only.
 Check each control's Dart fallback before the Android view is selected.
 
-1. Select the Android view policy. Keep feature controllers independent of that choice.
+1. Use Material controls on Android. Keep feature controllers independent of platform views.
 2. Check each native Cupertino control on Android. Replace controls that do not work there.
 3. Add the Bluetooth permissions that the selected Android API levels require.
 4. Request runtime permissions before scanning. Test denial and later grant.
@@ -211,3 +214,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Documented client state values and capture counters at the public interface.
 - 2026-11-29: Audited the public Dart API. Documented capture and route fields and corrected a transfer contract.
 - 2026-11-29: Checked native control platform metadata. Android needs a fallback review.
+- 2026-11-29: Recorded Material for Android and ChangeNotifier for shared state.
