@@ -13,11 +13,14 @@ import 'dashboard_page.dart';
 
 export 'dashboard_page.dart' show DashboardPage;
 
+/// Starts the EtherGallop app.
 void main() {
   runApp(const MyApp());
 }
 
+/// Owns the tester client and the app's three feature pages.
 class MyApp extends StatefulWidget {
+  /// Creates the app with a supplied client or the Bluetooth client.
   const MyApp({super.key, this.client});
 
   final EtherGallopClient? client;

@@ -184,3 +184,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Moved share title, Markdown, and export actions out of the app root.
 - 2026-11-29: Documented DNS and network control decoders. All 36 focused capture tests pass.
 - 2026-11-29: Moved the dashboard page and panels out of the app root.
+- 2026-11-29: Documented the app entry point and app-owned client lifetime.
