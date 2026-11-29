@@ -8,6 +8,7 @@ import 'ethergallop_ble_client.dart';
 import 'ethergallop_report.dart';
 import 'capture.dart';
 import 'route_probe_page.dart';
+import 'route_probe_controller.dart';
 import 'capture_page.dart';
 import 'share_report.dart';
 import 'share_export.dart';
@@ -29,9 +30,9 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   static const _tabTransitionDuration = Duration(milliseconds: 260);
   late final EtherGallopClient _client;
+  late final RouteProbeController _routeController;
   late final PageController _pageController;
   int _tabIndex = 0;
-  final _routeKey = GlobalKey<RouteProbePageState>();
 
   void _selectTab(int index) {
     if (index == _tabIndex || index < 0 || index > 2) return;
@@ -46,6 +47,7 @@ class _MyAppState extends State<MyApp> {
   void initState() {
     super.initState();
     _client = widget.client ?? EtherGallopBleClient();
+    _routeController = RouteProbeController(_client);
     _pageController = PageController();
     unawaited(_client.initialize());
   }
@@ -53,6 +55,7 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     _pageController.dispose();
+    _routeController.dispose();
     _client.dispose();
     super.dispose();
   }
@@ -92,7 +95,7 @@ class _MyAppState extends State<MyApp> {
                   children: [
                     _KeepAlivePage(child: DashboardPage(client: _client)),
                     _KeepAlivePage(
-                      child: RouteProbePage(key: _routeKey, client: _client),
+                      child: RouteProbePage(controller: _routeController),
                     ),
                     _KeepAlivePage(child: CapturePage(client: _client)),
                   ],
@@ -192,7 +195,7 @@ class _MyAppState extends State<MyApp> {
           sharePositionOrigin: _shareOrigin(context),
         );
       } else {
-        final routeText = _routeKey.currentState?.buildCliReport() ?? '';
+        final routeText = _routeController.cliReport;
         final markdown = switch (activeTab) {
           0 => statusMarkdown(
             title: title,

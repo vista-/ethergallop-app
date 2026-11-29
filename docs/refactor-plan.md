@@ -129,11 +129,14 @@ Do not edit the three pre-existing handover changes.
 | --- | --- | --- | --- |
 | R0 | Record review, baseline, boundaries, and open decisions. | Plan names risks and checks. | Complete |
 | R1 | Extract route statistics and CLI report formatting from the widget. | Output stays byte-for-byte compatible. Focused tests pass. | Complete |
-| R2 | Move ping and MTR sequencing into a route controller. | Page holds only input and layout state. Stop and reconnect tests pass. | Ready after R1 |
-| R3 | Move capture filter, paused list, and lifecycle rules into a capture controller. | Capture tests cover background, filter errors, and live resume. | Ready after R2 |
-| R4 | Separate BLE report transfer and capture session state from connection orchestration. | Generation and retry tests pass. No GATT behavior changes. | Ready after R3 |
-| R5 | Extract dashboard progress and share orchestration. Split large dashboard widgets. | Layout tests and share output pass. | Ready after R4 |
-| R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Ready after R5 |
+| R2 | Move ping and MTR sequencing into a route controller. | Page holds only input and layout state. Stop and reconnect tests pass. | Complete |
+| R3a | Move capture display filter and paused list into a capture controller. | Filter errors and live resume tests pass. | Ready |
+| R3b | Give an app-owned controller the background stop rule. | Background and in-flight start tests pass. | Ready after R3a |
+| R4a | Extract capture record storage and counters from the BLE client. | Session and record limit tests pass. No GATT behavior changes. | Ready |
+| R4b | Extract report transfer orchestration from the BLE client. | Revision, retry, and reconnect tests pass. | Ready after R4a |
+| R5a | Extract dashboard progress state and share orchestration. | Progress and share tests pass. | Ready after R2 |
+| R5b | Split dashboard widgets into feature files. | Layout tests pass without visible changes. | Ready after R5a |
+| R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Ready after R5b |
 | R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Capture and report API comments done; more work remains |
 | R8 | Prepare Android configuration and platform views after owner decisions. | Android BLE and share work on a device. | Decision pending |
 
@@ -164,3 +167,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Recorded the source map and change risks after the baseline review.
 - 2026-11-29: Added capture, report, and export API comments. Reviewed the comments against current behavior.
 - 2026-11-29: Extracted route statistics and CLI formatting. An exact-output test and all 116 tests pass.
+- 2026-11-29: Moved route sequencing into an app-owned controller. Removed the route page `GlobalKey`.

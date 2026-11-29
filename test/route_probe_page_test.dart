@@ -5,6 +5,7 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:ethergallop/ethergallop_ble_client.dart';
 import 'package:ethergallop/ethergallop_report.dart';
 import 'package:ethergallop/route_probe_page.dart';
+import 'package:ethergallop/route_probe_controller.dart';
 import 'package:ethergallop/route_probe_logic.dart';
 
 class _Client extends EtherGallopClient {
@@ -104,8 +105,10 @@ void main() {
   testWidgets(
     'route controls show four native destinations and Flutter squircle buttons',
     (tester) async {
+      final controller = RouteProbeController(_Client());
+      addTearDown(controller.dispose);
       await tester.pumpWidget(
-        CupertinoApp(home: RouteProbePage(client: _Client())),
+        CupertinoApp(home: RouteProbePage(controller: controller)),
       );
 
       final segmented = tester.widget<CNSegmentedControl>(
@@ -155,14 +158,13 @@ void main() {
   testWidgets('route report is empty before probes have results', (
     tester,
   ) async {
-    final key = GlobalKey<RouteProbePageState>();
+    final controller = RouteProbeController(_Client());
+    addTearDown(controller.dispose);
     await tester.pumpWidget(
-      CupertinoApp(
-        home: RouteProbePage(key: key, client: _Client()),
-      ),
+      CupertinoApp(home: RouteProbePage(controller: controller)),
     );
 
-    expect(key.currentState!.buildCliReport(), isEmpty);
+    expect(controller.cliReport, isEmpty);
     await tester.pump(const Duration(milliseconds: 500));
   });
 
@@ -178,11 +180,10 @@ void main() {
           'dhcp': {'valid': true, 'gateway': '192.168.1.1'},
         },
       );
-    final key = GlobalKey<RouteProbePageState>();
+    final controller = RouteProbeController(client);
+    addTearDown(controller.dispose);
     await tester.pumpWidget(
-      CupertinoApp(
-        home: RouteProbePage(key: key, client: client),
-      ),
+      CupertinoApp(home: RouteProbePage(controller: controller)),
     );
     await tester.tap(find.text('Start MTR'));
     await tester.pump();
@@ -201,7 +202,7 @@ void main() {
       ],
     });
     await tester.pump();
-    final mtrText = key.currentState!.buildCliReport();
+    final mtrText = controller.cliReport;
     expect(mtrText, contains('MTR to 192.168.1.1'));
     expect(mtrText, contains('1. 192.168.1.1 0% 1 4.0'));
 
@@ -230,7 +231,7 @@ void main() {
     });
     await tester.pump();
 
-    final report = key.currentState!.buildCliReport();
+    final report = controller.cliReport;
     expect(report.indexOf('MTR to'), lessThan(report.indexOf('Ping to')));
     expect(
       report.indexOf('icmp_seq=1'),

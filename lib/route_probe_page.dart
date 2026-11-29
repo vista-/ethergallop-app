@@ -4,60 +4,45 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show ContinuousRectangleBorder;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
-import 'ethergallop_ble_client.dart';
+import 'route_probe_controller.dart';
 import 'route_probe_logic.dart';
 
 enum _Destination { gateway, cloudflare, google, custom }
 
 class RouteProbePage extends StatefulWidget {
-  const RouteProbePage({super.key, required this.client});
+  const RouteProbePage({super.key, required this.controller});
 
-  final EtherGallopClient client;
+  final RouteProbeController controller;
 
   @override
-  RouteProbePageState createState() => RouteProbePageState();
+  State<RouteProbePage> createState() => _RouteProbePageState();
 }
 
-class RouteProbePageState extends State<RouteProbePage> {
-  static const _historyLimit = 10;
-  static const _reportPingLimit = 10000;
-
+class _RouteProbePageState extends State<RouteProbePage> {
   final _customHostController = TextEditingController();
-  final _pingStats = RouteProbeStats();
-  final Map<int, RouteProbeStats> _mtrStats = {};
-  final List<RoutePingResult> _pingHistory = [];
-  final List<RoutePingResult> _pingReportHistory = [];
-  bool _pingReportTruncated = false;
 
   _Destination _destination = _Destination.gateway;
-  bool _pingRunning = false;
-  bool _pingRequestPending = false;
-  bool _pingResultReady = false;
-  bool _stopPingAfterResult = false;
-  bool _mtrRunning = false;
-  String? _pingHost;
-  String? _mtrHost;
-  int? _lastPingRevision;
-  int _lastMtrRound = -1;
+
+  RouteProbeController get _controller => widget.controller;
 
   @override
   void initState() {
     super.initState();
-    widget.client.addListener(_onClientChanged);
+    _controller.addListener(_onControllerChanged);
   }
 
   @override
   void didUpdateWidget(covariant RouteProbePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.client != widget.client) {
-      oldWidget.client.removeListener(_onClientChanged);
-      widget.client.addListener(_onClientChanged);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      _controller.addListener(_onControllerChanged);
     }
   }
 
   @override
   void dispose() {
-    widget.client.removeListener(_onClientChanged);
+    _controller.removeListener(_onControllerChanged);
     _customHostController.dispose();
     super.dispose();
   }
@@ -65,7 +50,7 @@ class RouteProbePageState extends State<RouteProbePage> {
   String? get _selectedHost {
     switch (_destination) {
       case _Destination.gateway:
-        final dhcp = widget.client.report?.section('dhcp');
+        final dhcp = _controller.client.report?.section('dhcp');
         final gateway = dhcp?['gateway'];
         return dhcp?['valid'] == true && gateway is String && gateway.isNotEmpty
             ? gateway
@@ -80,191 +65,18 @@ class RouteProbePageState extends State<RouteProbePage> {
     }
   }
 
-  bool get _otherProbeActive =>
-      widget.client.report?.section('routeProbe')?['active'] == true &&
-      !_pingRunning &&
-      !_mtrRunning;
-
-  bool get _connected => widget.client.status == DeviceStatus.connected;
-
-  void _onClientChanged() {
-    if (!_connected) {
-      _pingRunning = false;
-      _pingRequestPending = false;
-      _pingResultReady = false;
-      _stopPingAfterResult = false;
-      _mtrRunning = false;
-    }
-    final report = widget.client.report;
-    if (report != null) {
-      final routeProbe = report.section('routeProbe');
-      if (_pingRunning &&
-          routeProbe?['mode'] == 'ping' &&
-          routeProbe?['target'] == _pingHost &&
-          routeProbe?['active'] != true &&
-          report.revision != _lastPingRevision) {
-        _lastPingRevision = report.revision;
-        _recordPingResult(routeProbe, report.revision);
-        _pingResultReady = true;
-      }
-
-      final round = routeProbe?['round'];
-      if (_mtrRunning &&
-          routeProbe?['mode'] == 'mtr' &&
-          routeProbe?['target'] == _mtrHost &&
-          round is int &&
-          round > _lastMtrRound) {
-        _lastMtrRound = round;
-        _recordMtrRound(routeProbe);
-      }
-    }
-    _advancePing();
+  void _onControllerChanged() {
     if (mounted) setState(() {});
-  }
-
-  void _recordPingResult(Map<String, dynamic>? routeProbe, int revision) {
-    final hops = routeProbe?['hops'];
-    final hop = hops is List && hops.isNotEmpty && hops.first is Map
-        ? Map<String, dynamic>.from(hops.first as Map)
-        : const <String, dynamic>{};
-    final success = hop['status'] == 'echoReply';
-    final rtt = success && hop['rttMs'] is num
-        ? (hop['rttMs'] as num).toDouble()
-        : null;
-    _pingStats.record(rtt);
-    _pingHistory.insert(
-      0,
-      RoutePingResult(
-        number: _pingStats.sent,
-        time: DateTime.now(),
-        status: success ? 'Reply' : _pingStatus(hop['status']),
-        responder: _asString(hop['responder']),
-        rttMs: rtt,
-      ),
-    );
-    if (_pingReportHistory.length < _reportPingLimit) {
-      _pingReportHistory.add(_pingHistory.first);
-    } else {
-      _pingReportTruncated = true;
-    }
-    if (_pingHistory.length > _historyLimit) {
-      _pingHistory.removeRange(_historyLimit, _pingHistory.length);
-    }
-  }
-
-  void _recordMtrRound(Map<String, dynamic>? routeProbe) {
-    final hops = routeProbe?['hops'];
-    if (hops is! List) return;
-    for (final value in hops) {
-      if (value is! Map) continue;
-      final hop = Map<String, dynamic>.from(value);
-      final ttl = hop['ttl'];
-      if (ttl is! int || ttl < 1 || ttl > 128) continue;
-      final status = hop['status'];
-      final gotReply =
-          status != 'timeout' &&
-          status != 'sendError' &&
-          status != 'resolveError';
-      final rtt = gotReply && hop['rttMs'] is num
-          ? (hop['rttMs'] as num).toDouble()
-          : null;
-      _mtrStats.putIfAbsent(ttl, RouteProbeStats.new).record(rtt);
-      final responder = hop['responder'];
-      if (responder is String && responder.isNotEmpty) {
-        _mtrStats[ttl]!.responder = responder;
-      }
-    }
-  }
-
-  void _advancePing() {
-    if (!_pingResultReady || _pingRequestPending || !_pingRunning) return;
-    _pingResultReady = false;
-    if (_stopPingAfterResult) {
-      _stopPingAfterResult = false;
-      _pingRunning = false;
-      return;
-    }
-    unawaited(_sendPing());
-  }
-
-  Future<void> _startPing() async {
-    final host = _selectedHost;
-    if (host == null) return;
-    setState(() {
-      _pingRunning = true;
-      _pingHost = host;
-      _pingStats.clear();
-      _pingHistory.clear();
-      _pingReportHistory.clear();
-      _pingReportTruncated = false;
-      _lastPingRevision = widget.client.report?.revision;
-    });
-    await _sendPing();
-  }
-
-  /// Builds the route-probe portion of the CLI report, without its title.
-  String buildCliReport() => buildRouteProbeCliReport(
-    mtrStats: _mtrStats,
-    mtrHost: _mtrHost,
-    pingHistory: _pingReportHistory,
-    pingHost: _pingHost,
-    pingStats: _pingStats,
-    pingReportTruncated: _pingReportTruncated,
-    reportPingLimit: _reportPingLimit,
-  );
-
-  Future<void> _sendPing() async {
-    if (!_pingRunning || _pingRequestPending || _pingHost == null) return;
-    _pingRequestPending = true;
-    final accepted = await widget.client.ping(_pingHost!);
-    _pingRequestPending = false;
-    if (!mounted) return;
-    if (!accepted) {
-      setState(() {
-        _pingRunning = false;
-        _pingResultReady = false;
-        _stopPingAfterResult = false;
-      });
-      return;
-    }
-    _advancePing();
-    setState(() {});
-  }
-
-  void _stopPing() {
-    setState(() {
-      _stopPingAfterResult = true;
-    });
-    _advancePing();
-  }
-
-  Future<void> _startMtr() async {
-    final host = _selectedHost;
-    if (host == null) return;
-    setState(() {
-      _mtrRunning = true;
-      _mtrHost = host;
-      _mtrStats.clear();
-      _lastMtrRound = -1;
-    });
-    final accepted = await widget.client.startMtr(host);
-    if (!mounted) return;
-    if (!accepted) {
-      setState(() => _mtrRunning = false);
-    }
-  }
-
-  Future<void> _stopMtr() async {
-    if (await widget.client.stopRouteProbe() && mounted) {
-      setState(() => _mtrRunning = false);
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final selectedHost = _selectedHost;
     final canStart =
-        _connected && !_pingRunning && !_mtrRunning && !_otherProbeActive;
+        _controller.connected &&
+        !_controller.pingRunning &&
+        !_controller.mtrRunning &&
+        !_controller.otherProbeActive;
 
     return SafeArea(
       top: true,
@@ -281,15 +93,19 @@ class RouteProbePageState extends State<RouteProbePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _destinationPicker(),
-                if (widget.client.errorMessage != null) ...[
+                if (_controller.client.errorMessage != null) ...[
                   const SizedBox(height: 8),
-                  _HintText(text: widget.client.errorMessage!, isError: true),
+                  _HintText(
+                    text: _controller.client.errorMessage!,
+                    isError: true,
+                  ),
                 ],
                 if (_destination == _Destination.custom) ...[
                   const SizedBox(height: 12),
                   CupertinoTextField(
                     controller: _customHostController,
-                    enabled: !_pingRunning && !_mtrRunning,
+                    enabled:
+                        !_controller.pingRunning && !_controller.mtrRunning,
                     placeholder: 'IPv4 address or DNS hostname',
                     keyboardType: TextInputType.url,
                     autocorrect: false,
@@ -306,26 +122,27 @@ class RouteProbePageState extends State<RouteProbePage> {
                 ],
                 const SizedBox(height: 12),
                 _RouteActionButton(
-                  label: _mtrRunning ? 'Stop MTR' : 'Start MTR',
-                  onPressed: _mtrRunning
-                      ? () => unawaited(_stopMtr())
+                  label: _controller.mtrRunning ? 'Stop MTR' : 'Start MTR',
+                  onPressed: _controller.mtrRunning
+                      ? () => unawaited(_controller.stopMtr())
                       : canStart && selectedHost != null
-                      ? () => unawaited(_startMtr())
+                      ? () => unawaited(_controller.startMtr(selectedHost))
                       : null,
                 ),
-                if (_mtrRunning || _mtrStats.isNotEmpty) ...[
+                if (_controller.mtrRunning ||
+                    _controller.mtrStats.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  if (_mtrStats.isEmpty)
+                  if (_controller.mtrStats.isEmpty)
                     const _HintText(text: 'Waiting for the first MTR round…')
                   else
                     _mtrTable(),
                 ],
-                if (!_connected) ...[
+                if (!_controller.connected) ...[
                   const SizedBox(height: 8),
                   const _HintText(
                     text: 'Connect to a tester to run route probes.',
                   ),
-                ] else if (_otherProbeActive) ...[
+                ] else if (_controller.otherProbeActive) ...[
                   const SizedBox(height: 8),
                   const _HintText(
                     text: 'A route probe is already active on the tester.',
@@ -354,23 +171,24 @@ class RouteProbePageState extends State<RouteProbePage> {
                 ),
                 const SizedBox(height: 12),
                 _RouteActionButton(
-                  label: _pingRunning
-                      ? _stopPingAfterResult
+                  label: _controller.pingRunning
+                      ? _controller.stopPingAfterResult
                             ? 'Stopping after current ping'
                             : 'Stop ping'
                       : 'Start continuous ping',
-                  onPressed: _pingRunning
-                      ? _stopPing
+                  onPressed: _controller.pingRunning
+                      ? _controller.stopPing
                       : canStart && selectedHost != null
-                      ? () => unawaited(_startPing())
+                      ? () => unawaited(_controller.startPing(selectedHost))
                       : null,
                 ),
-                if (_pingStats.sent > 0) ...[
+                if (_controller.pingStats.sent > 0) ...[
                   const SizedBox(height: 14),
                   _pingSummary(),
                   const SizedBox(height: 8),
-                  for (final result in _pingHistory) _pingRow(result),
-                ] else if (_pingRunning) ...[
+                  for (final result in _controller.pingHistory)
+                    _pingRow(result),
+                ] else if (_controller.pingRunning) ...[
                   const SizedBox(height: 12),
                   const _HintText(text: 'Waiting for the first ping result…'),
                 ],
@@ -383,7 +201,7 @@ class RouteProbePageState extends State<RouteProbePage> {
   }
 
   Widget _destinationPicker() {
-    final enabled = !_pingRunning && !_mtrRunning;
+    final enabled = !_controller.pingRunning && !_controller.mtrRunning;
     return CNSegmentedControl(
       labels: const ['Gateway', '1.1.1.1', 'google.com', 'Custom'],
       selectedIndex: _destination.index,
@@ -397,10 +215,10 @@ class RouteProbePageState extends State<RouteProbePage> {
 
   Widget _pingSummary() {
     return Text(
-      '${_pingStats.received}/${_pingStats.sent} received · '
-      '${_pingStats.lossPercent.toStringAsFixed(1)}% loss · '
+      '${_controller.pingStats.received}/${_controller.pingStats.sent} received · '
+      '${_controller.pingStats.lossPercent.toStringAsFixed(1)}% loss · '
       'min/avg/max = '
-      '${_formatMs(_pingStats.minimum)}/${_formatMs(_pingStats.average)}/${_formatMs(_pingStats.maximum)} ms',
+      '${_formatMs(_controller.pingStats.minimum)}/${_formatMs(_controller.pingStats.average)}/${_formatMs(_controller.pingStats.maximum)} ms',
       key: const ValueKey('continuous-ping-summary'),
       style: CupertinoTheme.of(context).textTheme.textStyle.copyWith(
         fontSize: 9,
@@ -415,7 +233,7 @@ class RouteProbePageState extends State<RouteProbePage> {
         ? result.status
         : '${_formatMs(result.rttMs)} ms';
     final responder = result.responder.isEmpty
-        ? _pingHost ?? ''
+        ? _controller.pingHost ?? ''
         : result.responder;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -489,7 +307,7 @@ class RouteProbePageState extends State<RouteProbePage> {
             ],
           ),
           for (final entry
-              in _mtrStats.entries.toList()
+              in _controller.mtrStats.entries.toList()
                 ..sort((a, b) => a.key.compareTo(b.key)))
             TableRow(
               children: [
@@ -640,15 +458,3 @@ class _HintText extends StatelessWidget {
 
 String _formatMs(double? value) =>
     value == null ? '*' : value.toStringAsFixed(1);
-
-String _asString(dynamic value) => value is String ? value : '';
-
-String _pingStatus(dynamic status) => switch (status) {
-  'timeout' => 'Request timed out',
-  'ttlExceeded' => 'TTL exceeded',
-  'destinationUnreachable' => 'Destination unreachable',
-  'resolveError' => 'DNS resolution failed',
-  'sendError' => 'Probe send failed',
-  'icmpError' => 'ICMP error',
-  _ => 'No reply',
-};
