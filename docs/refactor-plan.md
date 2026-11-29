@@ -164,6 +164,22 @@ Check large text, dark mode, screen reader labels, and narrow screens.
 Shared logic work can proceed while these decisions remain open.
 Record the answers here before platform view work starts.
 
+## Android delivery checks
+
+The Android project is a Flutter shell. It does not yet declare Bluetooth permissions.
+The application ID uses `com.example.ethergallop`. The release build uses a debug signing key.
+Confirm the application ID and signing owner before a release build.
+
+1. Select the Android view policy. Keep feature controllers independent of that choice.
+2. Check each native Cupertino control on Android. Replace controls that do not work there.
+3. Add the Bluetooth permissions that the selected Android API levels require.
+4. Request runtime permissions before scanning. Test denial and later grant.
+5. Test scan, bond, reconnect, report transfer, capture, and route commands on a device.
+6. Test Markdown, PDF, and PCAP export with Android share targets.
+7. Set the release application ID and signing configuration with the owner.
+
+The current test suite cannot prove Android Bluetooth or share behavior.
+
 ## Progress log
 
 - 2026-11-29: Recorded the source map and change risks after the baseline review.
@@ -185,3 +201,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Documented DNS and network control decoders. All 36 focused capture tests pass.
 - 2026-11-29: Moved the dashboard page and panels out of the app root.
 - 2026-11-29: Documented the app entry point and app-owned client lifetime.
+- 2026-11-29: Added the Android device checks and release configuration decisions.
