@@ -135,7 +135,7 @@ Do not edit the three pre-existing handover changes.
 | R4a | Extract capture record storage and counters from the BLE client. | Session and record limit tests pass. No GATT behavior changes. | Complete |
 | R4b | Extract report transfer orchestration from the BLE client. | Revision, retry, and reconnect tests pass. | Complete |
 | R5a | Extract dashboard connectivity progress state. | Progress tests pass. The build method has no timer side effects. | Complete |
-| R5b | Extract share title and action orchestration. | Share tests pass. App root keeps the sheet and navigation. | Ready after R5a |
+| R5b | Extract share title and action orchestration. | Share tests pass. App root keeps the sheet and navigation. | Complete |
 | R5c | Split dashboard widgets into feature files. | Layout tests pass without visible changes. | Ready after R5b |
 | R6 | Add typed report accessors where repeated dynamic reads remain. | Parsing rejects bad inputs. Existing report output stays stable. | Complete |
 | R7 | Add missing Dartdoc and explain complex protocol and view code. | Public functions have useful contracts. Analyzer and tests pass. | Capture, report, and route comments done; more work remains |
@@ -180,3 +180,4 @@ Record the answers here before platform view work starts.
 - 2026-11-29: Documented the BLE client interface and its command contracts.
 - 2026-11-29: Added typed DHCP gateway and route activity reads. Raw sections remain available.
 - 2026-11-29: Documented BLE snapshot, start operation, and provisional packet guards.
+- 2026-11-29: Moved share title, Markdown, and export actions out of the app root.

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/services.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'ethergallop_ble_client.dart';
@@ -12,8 +11,7 @@ import 'route_probe_controller.dart';
 import 'connectivity_progress_controller.dart';
 import 'capture_page.dart';
 import 'capture_session_controller.dart';
-import 'share_report.dart';
-import 'share_export.dart';
+import 'share_controller.dart';
 import 'ipv6_format.dart';
 
 void main() {
@@ -34,6 +32,7 @@ class _MyAppState extends State<MyApp> {
   late final EtherGallopClient _client;
   late final RouteProbeController _routeController;
   late final CaptureSessionController _captureController;
+  late final ShareController _shareController;
   late final PageController _pageController;
   int _tabIndex = 0;
 
@@ -52,6 +51,10 @@ class _MyAppState extends State<MyApp> {
     _client = widget.client ?? EtherGallopBleClient();
     _routeController = RouteProbeController(_client);
     _captureController = CaptureSessionController(_client);
+    _shareController = ShareController(
+      client: _client,
+      routeReport: () => _routeController.cliReport,
+    );
     _pageController = PageController();
     unawaited(_client.initialize());
   }
@@ -196,50 +199,34 @@ class _MyAppState extends State<MyApp> {
     final requestedName = nameController.text.trim();
     nameController.dispose();
     if (!context.mounted || action == null) return;
-    final title = _reportTitle(tabLabel, requestedName);
+    final title = _shareController.reportTitle(tabLabel, requestedName);
+    final selectedAction = switch (action) {
+      'markdown' => ShareAction.markdown,
+      'pdf' => ShareAction.pdf,
+      'pcap' => ShareAction.pcap,
+      _ => null,
+    };
+    if (selectedAction == null) return;
     try {
-      if (action == 'pcap') {
-        await sharePcap(
-          title: title,
-          records: _client.captureRecords,
-          sharePositionOrigin: _shareOrigin(context),
-        );
-      } else {
-        final routeText = _routeController.cliReport;
-        final markdown = switch (activeTab) {
-          0 => statusMarkdown(
-            title: title,
-            report: _client.report,
-            status: _client.status,
-            deviceName: _client.deviceName,
-          ),
-          1 =>
-            '# $title\n\n${routeText.isEmpty ? 'No route probe results.' : '```text\n$routeText\n```'}',
-          _ => captureMarkdown(title: title, records: _client.captureRecords),
-        };
-        if (action == 'markdown') {
-          await Clipboard.setData(ClipboardData(text: markdown));
-          if (context.mounted) {
-            showCupertinoDialog<void>(
-              context: context,
-              builder: (context) => CupertinoAlertDialog(
-                content: const Text('Markdown copied to clipboard.'),
-                actions: [
-                  CupertinoDialogAction(
-                    child: const Text('OK'),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
+      final copied = await _shareController.performAction(
+        action: selectedAction,
+        tabIndex: activeTab,
+        title: title,
+        sharePositionOrigin: () => _shareOrigin(context),
+      );
+      if (copied && context.mounted) {
+        showCupertinoDialog<void>(
+          context: context,
+          builder: (context) => CupertinoAlertDialog(
+            content: const Text('Markdown copied to clipboard.'),
+            actions: [
+              CupertinoDialogAction(
+                child: const Text('OK'),
+                onPressed: () => Navigator.pop(context),
               ),
-            );
-          }
-        } else {
-          await sharePdf(
-            title: title,
-            body: markdown,
-            sharePositionOrigin: _shareOrigin(context),
-          );
-        }
+            ],
+          ),
+        );
       }
     } catch (error) {
       if (context.mounted) {
@@ -263,25 +250,6 @@ class _MyAppState extends State<MyApp> {
   Rect _shareOrigin(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     return Rect.fromLTWH(size.width - 82, size.height - 98, 56, 56);
-  }
-
-  String _reportTitle(String tab, String requestedName) {
-    final report = _client.report;
-    final lldp = report?.section('lldp');
-    final remote = lldp?['systemName'];
-    final port = lldp?['portDescription'] ?? lldp?['portId'];
-    final base = requestedName.isEmpty ? tab : requestedName;
-    final suffix =
-        remote is String &&
-            remote.isNotEmpty &&
-            port is String &&
-            port.isNotEmpty
-        ? '-$remote:$port'
-        : '';
-    final date = DateTime.now();
-    final daytime =
-        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}-${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}:${date.second.toString().padLeft(2, '0')}';
-    return '$base$suffix-$daytime';
   }
 }
 
