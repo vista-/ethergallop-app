@@ -22,7 +22,7 @@ class MethodChannelBlePermissionGate implements BlePermissionGate {
   const MethodChannelBlePermissionGate();
 
   static const MethodChannel _channel = MethodChannel(
-    'com.example.ethergallop/ble_permissions',
+    'horse.ip.ethergallop/ble_permissions',
   );
 
   @override

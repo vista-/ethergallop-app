@@ -8,7 +8,7 @@ Keep each commit small and keep all tests green.
 
 The app is an iOS MVP. The Android project contains a default Flutter shell.
 The Android manifest declares Bluetooth permissions. The app requests runtime permission before BLE operations.
-The Android package still uses `com.example.ethergallop`.
+The Android application ID is `horse.ip.ethergallop`.
 Do not claim Android support until a device test confirms BLE and share behavior.
 
 Baseline on 2026-11-29: 115 tests pass. The editor reports no problems.
@@ -149,7 +149,7 @@ Do not edit the three pre-existing handover changes.
 | R8b2 | Review Android colors, typography, spacing, and scroll behavior. | Android views use Material theme values. Narrow view tests pass. | Complete after widget checks |
 | R8c1 | Declare Android Bluetooth permissions. | Manifest parses and matches plugin and Android guidance. | Complete |
 | R8c2 | Add an Android runtime permission request flow. | Scan and connect wait for permission. Denial and retry tests pass. | Complete after unit checks |
-| R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets app ID and signing. | Device and owner work needed |
+| R8d | Verify Android BLE, export, and release setup. | Device checks pass. Owner sets signing. | Application ID set; device and signing work needed |
 | R9a | Move app and dashboard files into owner folders. | Imports resolve. App and dashboard tests pass. | Ready after R8b |
 | R9b | Group route, capture, and sharing files by feature. | Imports resolve. Feature tests pass. | Ready after R9a |
 | R9c | Group pure protocol files and the BLE adapter by owner. | Dependency direction stays stable. Protocol and BLE tests pass. | Ready after R9b |
@@ -190,8 +190,8 @@ Do not mix these file moves with Android view changes.
 ## Android delivery checks
 
 The Android project has a Material shell and requests Bluetooth permission before BLE operations.
-The application ID uses `com.example.ethergallop`. The release build uses a debug signing key.
-Confirm the application ID and signing owner before a release build.
+The application ID uses `horse.ip.ethergallop`. The release build uses a debug signing key.
+Confirm the signing owner before a release build.
 The [native control package metadata](https://pub.dev/api/packages/cupertino_native_better/versions/2.14.0) declares iOS and macOS plugins only.
 Check each control's Dart fallback before the Android view is selected.
 The manifest follows [Android Bluetooth guidance](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions) and the [BLE plugin setup](https://pub.dev/packages/flutter_reactive_ble).
@@ -242,3 +242,4 @@ The current test suite cannot prove Android Bluetooth or share behavior.
 - 2026-11-29: Recorded Material for Android and ChangeNotifier for shared state.
 - 2026-11-29: Added Android scan, connect, and legacy Bluetooth permission declarations.
 - 2026-11-29: Added runtime permission gates for scan and connection. Denial and retry tests pass. Device checks remain.
+- 2026-11-29: Set the Android application ID and namespace to `horse.ip.ethergallop` as the owner specified.

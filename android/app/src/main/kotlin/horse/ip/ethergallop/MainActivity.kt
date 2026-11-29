@@ -1,4 +1,4 @@
-package com.example.ethergallop
+package horse.ip.ethergallop
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -10,7 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.util.ArrayDeque
 
 class MainActivity : FlutterActivity() {
-    private val channelName = "com.example.ethergallop/ble_permissions"
+    private val channelName = "horse.ip.ethergallop/ble_permissions"
     private val requestCode = 7421
     private val pendingRequests = ArrayDeque<PendingPermissionRequest>()
     private var activeRequest: PendingPermissionRequest? = null
