@@ -22,6 +22,15 @@ class EtherGallopReport {
   /// Whether the tester reports a configured IPv4 address.
   bool get ipv4Configured => data['ipv4Configured'] as bool;
 
+  /// Returns the DHCP gateway when the field is a string.
+  String? get dhcpGateway {
+    final value = section('dhcp')?['gateway'];
+    return value is String ? value : null;
+  }
+
+  /// Whether the report marks route probing as active.
+  bool get routeProbeActive => section('routeProbe')?['active'] == true;
+
   /// Returns a named object section, or null when the section is absent or invalid.
   Map<String, dynamic>? section(String name) {
     final value = data[name];

@@ -46,9 +46,7 @@ class RouteProbeController extends ChangeNotifier {
 
   /// True when the client reports a probe that this controller does not own.
   bool get otherProbeActive =>
-      client.report?.section('routeProbe')?['active'] == true &&
-      !_pingRunning &&
-      !_mtrRunning;
+      client.report?.routeProbeActive == true && !_pingRunning && !_mtrRunning;
 
   /// True when the client has an active connection.
   bool get connected => client.status == DeviceStatus.connected;

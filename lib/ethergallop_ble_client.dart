@@ -1397,7 +1397,7 @@ class EtherGallopBleClient extends EtherGallopClient {
       );
       return false;
     }
-    if (_report?.section('routeProbe')?['active'] == true) {
+    if (_report?.routeProbeActive == true) {
       _setError('A route probe is already active on the tester.');
       return false;
     }

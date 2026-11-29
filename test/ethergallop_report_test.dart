@@ -19,6 +19,36 @@ void main() {
     expect(report.section('dhcp'), isNull);
   });
 
+  test('reads typed DHCP and route probe fields', () {
+    final report = EtherGallopReport.fromBytes(
+      utf8.encode(
+        '{"version":1,"revision":7,"data":{'
+        '"linkUp":true,"ipv4Configured":true,'
+        '"dhcp":{"gateway":"192.0.2.1"},'
+        '"routeProbe":{"active":true}}}',
+      ),
+    );
+
+    expect(report.dhcpGateway, '192.0.2.1');
+    expect(report.routeProbeActive, isTrue);
+    expect(report.data['dhcp'], {'gateway': '192.0.2.1'});
+  });
+
+  test('ignores invalid typed section fields and keeps raw sections', () {
+    final report = EtherGallopReport.fromBytes(
+      utf8.encode(
+        '{"version":1,"revision":7,"data":{'
+        '"linkUp":true,"ipv4Configured":true,'
+        '"dhcp":{"gateway":42},"routeProbe":{"active":"yes"}}}',
+      ),
+    );
+
+    expect(report.dhcpGateway, isNull);
+    expect(report.routeProbeActive, isFalse);
+    expect(report.section('dhcp')?['gateway'], 42);
+    expect(report.section('routeProbe')?['active'], 'yes');
+  });
+
   test('rejects unknown schema versions', () {
     expect(
       () => EtherGallopReport.fromBytes(

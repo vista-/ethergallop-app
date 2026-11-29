@@ -704,7 +704,7 @@ class _EthernetPanel extends StatelessWidget {
           ),
           if (leaseValid) ...[
             _DataRow(label: 'Address', value: _text(dhcp?['ip'])),
-            _DataRow(label: 'Gateway', value: _text(dhcp?['gateway'])),
+            _DataRow(label: 'Gateway', value: _text(report?.dhcpGateway)),
             _DataRow(label: 'Netmask', value: _text(dhcp?['netmask'])),
             _DataRow(label: 'DNS', value: _text(dhcp?['dnsMain'])),
             if (_text(dhcp?['dnsBackup']) != '—')

@@ -54,8 +54,8 @@ class _RouteProbePageState extends State<RouteProbePage> {
     switch (_destination) {
       case _Destination.gateway:
         final dhcp = _controller.client.report?.section('dhcp');
-        final gateway = dhcp?['gateway'];
-        return dhcp?['valid'] == true && gateway is String && gateway.isNotEmpty
+        final gateway = _controller.client.report?.dhcpGateway;
+        return dhcp?['valid'] == true && gateway != null && gateway.isNotEmpty
             ? gateway
             : null;
       case _Destination.cloudflare:
