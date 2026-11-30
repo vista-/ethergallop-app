@@ -88,6 +88,7 @@ class _MyAppState extends State<MyApp> {
   Widget _buildCupertinoApp() {
     return CupertinoApp(
       title: 'EtherGallop',
+      debugShowCheckedModeBanner: false,
       navigatorObservers: [CNTabBarRouteObserver()],
       theme: const CupertinoThemeData(primaryColor: CupertinoColors.activeBlue),
       // cupertino_native_better reads CupertinoTheme.of(context).brightness
@@ -177,6 +178,7 @@ class _MyAppState extends State<MyApp> {
   Widget _buildAndroidApp() {
     return MaterialApp(
       title: 'EtherGallop',
+      debugShowCheckedModeBanner: false,
       home: Builder(
         builder: (appContext) => Scaffold(
           appBar: AppBar(
