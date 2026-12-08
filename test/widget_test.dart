@@ -1714,11 +1714,12 @@ void main() {
     final tabBar = tester.widget<CNTabBar>(find.byType(CNTabBar));
     expect(tabBar.split, isTrue);
     expect(tabBar.rightCount, 1);
-    expect(tabBar.items, hasLength(4));
-    expect(tabBar.items.take(3).map((item) => item.label), [
+    expect(tabBar.items, hasLength(5));
+    expect(tabBar.items.take(4).map((item) => item.label), [
       'Status',
       'Route',
       'Capture',
+      'PTP',
     ]);
     final shareItem = tabBar.items.last;
     expect(shareItem.label, isNull);

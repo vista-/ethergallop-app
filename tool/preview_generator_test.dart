@@ -50,7 +50,13 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(393, 852));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final client = _PreviewClient();
-      await tester.pumpWidget(MyApp(client: client, platform: platform));
+      await tester.pumpWidget(
+        MyApp(
+          client: client,
+          platform: platform,
+          ptpElapsedSinceReport: () => Duration.zero,
+        ),
+      );
       await tester.pumpAndSettle();
 
       await expectLater(
@@ -83,6 +89,14 @@ void main() {
         find.byType(MyApp),
         matchesGoldenFile('../docs/previews/${name}_capture.png'),
       );
+      await tester.drag(find.byType(PageView), const Offset(-350, 0));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MyApp),
+        matchesGoldenFile('../docs/previews/${name}_ptp.png'),
+      );
+      await tester.drag(find.byType(PageView), const Offset(350, 0));
+      await tester.pumpAndSettle();
       await tester.tap(find.textContaining('#1'));
       await tester.pumpAndSettle();
       await expectLater(
@@ -175,6 +189,50 @@ class _PreviewClient extends EtherGallopClient {
         'systemDescription': 'Lab switch',
         'pvidPresent': true,
         'pvid': 20,
+      },
+      'ptp': {
+        'state': 'estimating',
+        'statusCode': 0,
+        'detected': true,
+        'sampleValid': true,
+        'masterValid': true,
+        'gmValid': true,
+        'observedBest': true,
+        'offsetValid': true,
+        'delayValid': true,
+        'rateValid': true,
+        'ptpTimeValid': true,
+        'announceValid': true,
+        'localId': '001122fffe334455',
+        'masterId': 'aabbccfffe667788',
+        'gmId': 'aabbccfffe667788',
+        'masterPortNumber': 1,
+        'domain': 0,
+        'transportSpecific': 0,
+        'profile': 'default',
+        'lastRxAgeMs': 120,
+        'offsetNs': 2300,
+        'pathDelayNs': 84000,
+        'ratePpb': 3.2,
+        'localPtpTimeNs': '1790000000123456789',
+        'syncCount': 40,
+        'followUpCount': 40,
+        'delayReqCount': 8,
+        'delayRespCount': 8,
+        'announceCount': 3,
+        'announce': {
+          'priority1': 128,
+          'priority2': 128,
+          'clockClass': 248,
+          'clockAccuracy': 254,
+          'offsetScaledLogVariance': 65535,
+          'stepsRemoved': 0,
+          'utcOffset': 37,
+          'timeTraceable': false,
+          'frequencyTraceable': false,
+          'ptpTimescale': true,
+        },
+        'timestampMode': 'software/receive-task',
       },
     },
   );

@@ -12,6 +12,7 @@ import 'package:ethergallop/features/capture/capture_page.dart';
 import 'package:ethergallop/features/capture/capture_session_controller.dart';
 import 'package:ethergallop/features/sharing/share_controller.dart';
 import 'package:ethergallop/features/dashboard/dashboard_page.dart';
+import 'package:ethergallop/features/ptp/ptp_page.dart';
 
 export 'package:ethergallop/features/dashboard/dashboard_page.dart'
     show DashboardPage;
@@ -21,16 +22,24 @@ void main() {
   runApp(const MyApp());
 }
 
-/// Owns the tester client and the app's three feature pages.
+/// Owns the tester client and the app's feature pages.
 class MyApp extends StatefulWidget {
   /// Creates the app with a supplied client or the Bluetooth client.
-  const MyApp({super.key, this.client, this.platform});
+  const MyApp({
+    super.key,
+    this.client,
+    this.platform,
+    this.ptpElapsedSinceReport,
+  });
 
   /// Optional client used for tests or a supplied tester connection.
   final EtherGallopClient? client;
 
   /// Optional platform override for tests.
   final TargetPlatform? platform;
+
+  /// Supplies fixed PTP elapsed time to previews and tests.
+  final Duration Function()? ptpElapsedSinceReport;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -46,7 +55,7 @@ class _MyAppState extends State<MyApp> {
   int _tabIndex = 0;
 
   void _selectTab(int index) {
-    if (index == _tabIndex || index < 0 || index > 2) return;
+    if (index == _tabIndex || index < 0 || index > 3) return;
     _pageController.animateToPage(
       index,
       duration: _tabTransitionDuration,
@@ -130,6 +139,13 @@ class _MyAppState extends State<MyApp> {
                           sessionController: _captureController,
                         ),
                       ),
+                      _KeepAlivePage(
+                        child: PtpPage(
+                          client: _client,
+                          isActive: _tabIndex == 3,
+                          elapsedSinceReport: widget.ptpElapsedSinceReport,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -157,6 +173,7 @@ class _MyAppState extends State<MyApp> {
                         label: 'Capture',
                         icon: CNSymbol('list.bullet.rectangle'),
                       ),
+                      CNTabBarItem(label: 'PTP', icon: CNSymbol('clock')),
                       CNTabBarItem(
                         icon: CNSymbol('square.and.arrow.up'),
                         semanticLabel: 'Share report',
@@ -209,6 +226,13 @@ class _MyAppState extends State<MyApp> {
                     sessionController: _captureController,
                   ),
                 ),
+                _KeepAlivePage(
+                  child: PtpPage(
+                    client: _client,
+                    isActive: _tabIndex == 3,
+                    elapsedSinceReport: widget.ptpElapsedSinceReport,
+                  ),
+                ),
               ],
             ),
           ),
@@ -222,6 +246,7 @@ class _MyAppState extends State<MyApp> {
                 icon: Icon(Icons.list_alt),
                 label: 'Capture',
               ),
+              BottomNavigationBarItem(icon: Icon(Icons.schedule), label: 'PTP'),
             ],
           ),
         ),
@@ -231,7 +256,7 @@ class _MyAppState extends State<MyApp> {
 
   Future<void> _showShareOptions(BuildContext context) async {
     final activeTab = _tabIndex;
-    final tabLabel = ['Status', 'Route', 'Capture'][activeTab];
+    final tabLabel = ['Status', 'Route', 'Capture', 'PTP'][activeTab];
     final nameController = TextEditingController();
     final action = await CNBottomSheet.showModalPopup<String>(
       context: context,
@@ -323,7 +348,7 @@ class _MyAppState extends State<MyApp> {
 
   Future<void> _showMaterialShareOptions(BuildContext context) async {
     final activeTab = _tabIndex;
-    final tabLabel = ['Status', 'Route', 'Capture'][activeTab];
+    final tabLabel = ['Status', 'Route', 'Capture', 'PTP'][activeTab];
     var requestedName = '';
     final action = await showModalBottomSheet<String>(
       context: context,

@@ -124,12 +124,59 @@ void main() {
         ReportProtocol.chunkRequest(12, 0),
       ]);
       expect(client.report?.revision, 12);
+      expect(client.reportRefreshGeneration, 1);
+      expect(client.reportRefreshFailureGeneration, 0);
       expect(client.errorMessage, isNull);
       expect(
         ble.commands.where((command) => command == 'netdiag'),
         hasLength(1),
       );
       expect(client.diagnosticsRequested, isTrue);
+    },
+  );
+
+  test(
+    'newer report notification satisfies an overlapping scheduled read',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform);
+      final client = EtherGallopBleClient(ble: ble);
+      final reportReady = Completer<void>();
+      client.addListener(() {
+        if (client.report != null && !reportReady.isCompleted) {
+          reportReady.complete();
+        }
+      });
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await reportReady.future.timeout(const Duration(seconds: 1));
+
+      final readStarted = Completer<void>();
+      final readGate = Completer<List<int>>();
+      ble.scheduledReadStarted = readStarted;
+      ble.scheduledReadGate = readGate;
+      await readStarted.future.timeout(const Duration(seconds: 12));
+      ble.publishReport(13, {'linkUp': true, 'ipv4Configured': true});
+      readGate.complete(
+        utf8.encode(
+          jsonEncode({
+            'version': 1,
+            'revision': 11,
+            'data': {'linkUp': true, 'ipv4Configured': true},
+          }),
+        ),
+      );
+
+      await _waitForReportRevision(client, 13);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(client.reportRefreshFailureGeneration, 0);
+      expect(client.lastReportWasScheduledRefresh, isTrue);
     },
   );
 
@@ -187,8 +234,14 @@ void main() {
         hasLength(1),
       );
 
+      ble.publishReport(11, {'linkUp': false, 'ipv4Configured': false});
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(client.report?.revision, 12);
+
       ble.publishReport(13, {'linkUp': true, 'ipv4Configured': true});
       await _waitForReportRevision(client, 13);
+      expect(client.reportRefreshGeneration, 2);
+      expect(client.lastReportWasScheduledRefresh, isFalse);
       expect(client.diagnosticsRequested, isTrue);
       ble.publishReport(14, {
         'linkUp': true,
@@ -548,6 +601,8 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   bool shortCaptureStatus = false;
   bool captureActive = false;
   int captureSessionId = 6;
+  Completer<void>? scheduledReadStarted;
+  Completer<List<int>>? scheduledReadGate;
   Completer<void>? captureStatusGate;
   bool failCaptureStop = false;
   String reportJson = _reportJson;
@@ -684,6 +739,12 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
     }
     readCount++;
     notificationsEnabledAtRead.add(platform.notificationsEnabled);
+    if (readCount == 4 && scheduledReadGate != null) {
+      if (scheduledReadStarted case final started?) {
+        if (!started.isCompleted) started.complete();
+      }
+      return scheduledReadGate!.future;
+    }
     return _descriptor(readCount < 3 ? 11 : 12, reportJson);
   }
 

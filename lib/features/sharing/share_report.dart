@@ -2,6 +2,7 @@ import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/domain/ipv6_format.dart';
+import 'package:ethergallop/domain/ptp.dart';
 
 /// Renders connection and tester report fields as Markdown.
 ///
@@ -62,6 +63,122 @@ String statusMarkdown({
     'ttlS': 'Expires in (s)',
   });
   return out.toString();
+}
+
+/// Renders the PTP snapshot fields shown on the PTP tab.
+String ptpMarkdown({
+  required String title,
+  required EtherGallopReport? report,
+}) {
+  final ptp = PtpSnapshot.fromReport(report);
+  final out = StringBuffer('# $title\n\n## PTP observation\n\n');
+  if (ptp == null) {
+    out.write('No PTP snapshot available.\n');
+    return out.toString();
+  }
+
+  out.writeln('State: ${ptp.state ?? '—'}');
+  if (ptp.state == 'stale') {
+    out.writeln('This is the last observation. It is stale.');
+  } else if (ptp.state == 'error') {
+    out.writeln(
+      'This observation has an error. Measurements may not be current.',
+    );
+    out.writeln('Status code: ${_display(ptp.statusCode)}');
+  }
+  out.writeln('Receive age: ${_withUnit(ptp.lastRxAgeMs, 'ms')}');
+  out.writeln(
+    'Observed best candidate: ${ptp.observedBest == true ? 'Yes (partial observed result)' : 'No'}',
+  );
+  out.writeln('Local identity: ${ptp.localId ?? '—'}');
+  out.writeln(
+    'Selected master: ${ptp.masterValid == true ? ptp.masterId ?? '—' : '—'}',
+  );
+  out.writeln(
+    'Master port: ${ptp.masterValid == true ? _display(ptp.masterPortNumber) : '—'}',
+  );
+  out.writeln('Grandmaster: ${ptp.gmValid == true ? ptp.gmId ?? '—' : '—'}');
+  out.writeln('Domain: ${_display(ptp.domain)}');
+  out.writeln('Transport specific: ${_display(ptp.transportSpecific)}');
+  out.writeln('Profile: ${_display(ptp.profile)}');
+  out.writeln('Timestamp mode: ${_display(ptp.timestampMode)}');
+
+  final sampleValid =
+      ptp.sampleValid == true && ptp.state != 'stale' && ptp.state != 'error';
+  out.writeln(
+    'Offset residual: ${_measurement(ptp.offsetNs, ptp.offsetValid == true && sampleValid, 'ns')}',
+  );
+  out.writeln(
+    'Path delay: ${_measurement(ptp.pathDelayNs, ptp.delayValid == true && sampleValid, 'ns')}',
+  );
+  out.writeln(
+    'Frequency rate: ${_measurement(ptp.ratePpb, ptp.rateValid == true && sampleValid, 'ppb')}',
+  );
+  final time = ptp.ptpTimeValid == true && sampleValid
+      ? _ptpClock(ptp.localPtpTimeNs)
+      : null;
+  out.writeln('Estimated local PTP timescale time: ${time ?? '—'} (not UTC)');
+  final announce = ptp.announceValid == true ? ptp.announce : null;
+  if (announce != null) {
+    out.write('\n### Announce dataset\n');
+    _writeMap(
+      out,
+      {
+        'priority1': announce.priority1,
+        'priority2': announce.priority2,
+        'clockClass': announce.clockClass,
+        'clockAccuracy': announce.clockAccuracy,
+        'offsetScaledLogVariance': announce.offsetScaledLogVariance,
+        'stepsRemoved': announce.stepsRemoved,
+        'utcOffset': announce.utcOffset,
+        'timeTraceable': announce.timeTraceable,
+        'frequencyTraceable': announce.frequencyTraceable,
+        'ptpTimescale': announce.ptpTimescale,
+      },
+      const {
+        'priority1': 'Priority 1',
+        'priority2': 'Priority 2',
+        'clockClass': 'Clock class',
+        'clockAccuracy': 'Clock accuracy',
+        'offsetScaledLogVariance': 'Offset scaled log variance',
+        'stepsRemoved': 'Steps removed',
+        'utcOffset': 'UTC offset',
+        'timeTraceable': 'Time traceable',
+        'frequencyTraceable': 'Frequency traceable',
+        'ptpTimescale': 'PTP timescale',
+      },
+    );
+  } else {
+    out.write('\nAnnounce dataset: —\n');
+  }
+  out.write('\n### Message counters\n');
+  out.writeln('Sync count: ${_display(ptp.syncCount)}');
+  out.writeln('Follow up count: ${_display(ptp.followUpCount)}');
+  out.writeln('Delay request count: ${_display(ptp.delayReqCount)}');
+  out.writeln('Delay response count: ${_display(ptp.delayRespCount)}');
+  out.writeln('Announce count: ${_display(ptp.announceCount)}');
+  out.write(
+    '\nSoftware timestamps limit precision. These values are observations and estimates, not synchronization status.\n',
+  );
+  return out.toString();
+}
+
+String _withUnit(Object? value, String unit) =>
+    value == null ? '—' : '$value $unit';
+
+String _measurement(num? value, bool valid, String unit) =>
+    valid ? _withUnit(value, unit) : '—';
+
+String? _ptpClock(BigInt? value) {
+  if (value == null) return null;
+  final tenths = value ~/ BigInt.from(100000000);
+  final secondOfDay = ((tenths ~/ BigInt.from(10)) % BigInt.from(86400))
+      .toInt();
+  final hours = (secondOfDay ~/ 3600).toString().padLeft(2, '0');
+  final minutes = ((secondOfDay % 3600) ~/ 60).toString().padLeft(2, '0');
+  final seconds = (secondOfDay % 60).toString().padLeft(2, '0');
+  final fraction = (tenths % BigInt.from(10)).toString();
+  return '$hours:$minutes:$seconds.$fraction';
 }
 
 void _writeMap(

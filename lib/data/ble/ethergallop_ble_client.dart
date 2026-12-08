@@ -67,6 +67,15 @@ abstract class EtherGallopClient extends ChangeNotifier {
   /// Latest report from the current connection.
   EtherGallopReport? get report;
 
+  /// Number of complete reports accepted in the current client lifetime.
+  int get reportRefreshGeneration => 0;
+
+  /// Number of scheduled report refreshes that failed.
+  int get reportRefreshFailureGeneration => 0;
+
+  /// Whether the latest accepted report completed a scheduled refresh.
+  bool get lastReportWasScheduledRefresh => false;
+
   /// Current client error or connection warning.
   String? get errorMessage;
 
@@ -187,6 +196,16 @@ class EtherGallopBleClient extends EtherGallopClient {
   Timer? _captureSettlingTimer;
   Timer? _captureExpiryTimer;
   bool _fetchingReport = false;
+  bool _snapshotReadInProgress = false;
+  bool _refreshingReportSnapshot = false;
+  Timer? _reportRefreshTimer;
+  int _reportRefreshGeneration = 0;
+  int _reportRefreshFailureGeneration = 0;
+  bool _lastReportWasScheduledRefresh = false;
+  bool _scheduledRefreshFailureRecorded = false;
+  bool _scheduledRefreshSucceeded = false;
+  int? _scheduledRefreshStartRevision;
+  List<int>? _deferredReportValue;
   bool _connectivityActionBusy = false;
   bool _reportNotificationsReady = false;
   bool _reportSnapshotReady = false;
@@ -233,6 +252,15 @@ class EtherGallopBleClient extends EtherGallopClient {
 
   @override
   EtherGallopReport? get report => _report;
+
+  @override
+  int get reportRefreshGeneration => _reportRefreshGeneration;
+
+  @override
+  int get reportRefreshFailureGeneration => _reportRefreshFailureGeneration;
+
+  @override
+  bool get lastReportWasScheduledRefresh => _lastReportWasScheduledRefresh;
 
   @override
   String? get errorMessage => _errorMessage ?? _mtuWarning;
@@ -355,6 +383,11 @@ class EtherGallopBleClient extends EtherGallopClient {
   Future<void> scan() async {
     if (!await _ensureScanPermission()) return;
     _connectionGeneration++;
+    _reportRefreshTimer?.cancel();
+    _reportRefreshTimer = null;
+    _refreshingReportSnapshot = false;
+    _snapshotReadInProgress = false;
+    _deferredReportValue = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _fetchingReport = false;
@@ -447,6 +480,11 @@ class EtherGallopBleClient extends EtherGallopClient {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     final generation = ++_connectionGeneration;
+    _reportRefreshTimer?.cancel();
+    _reportRefreshTimer = null;
+    _refreshingReportSnapshot = false;
+    _snapshotReadInProgress = false;
+    _deferredReportValue = null;
     _captureStore.connectDevice(id);
     _trace('connect[$generation]: starting');
     await _connectionSubscription?.cancel();
@@ -508,6 +546,7 @@ class EtherGallopBleClient extends EtherGallopClient {
               _report = null;
               _reportNotificationsReady = false;
               _reportSnapshotReady = false;
+              _refreshingReportSnapshot = false;
               _sessionReportRevision = null;
               _revisionBeforeCommand = null;
               _netdiagBeforeCommand = null;
@@ -517,6 +556,10 @@ class EtherGallopBleClient extends EtherGallopClient {
               _diagnosticsTimeoutTimer = null;
               _reportedDiagnosticsReady = null;
               _fetchingReport = false;
+              _reportRefreshTimer?.cancel();
+              _reportRefreshTimer = null;
+              _snapshotReadInProgress = false;
+              _deferredReportValue = null;
               unawaited(_reportSubscription?.cancel());
               _errorMessage = update.failure == null
                   ? 'Disconnected from $name. Retrying automatically.'
@@ -534,6 +577,16 @@ class EtherGallopBleClient extends EtherGallopClient {
             unawaited(_captureSubscription?.cancel());
             _captureSubscription = null;
             _report = null;
+            _reportNotificationsReady = false;
+            _reportSnapshotReady = false;
+            _refreshingReportSnapshot = false;
+            _reportRefreshTimer?.cancel();
+            _reportRefreshTimer = null;
+            _snapshotReadInProgress = false;
+            _deferredReportValue = null;
+            _fetchingReport = false;
+            unawaited(_reportSubscription?.cancel());
+            _reportSubscription = null;
             _revisionBeforeCommand = null;
             _netdiagBeforeCommand = null;
             _diagnosticsRequested = false;
@@ -807,6 +860,13 @@ class EtherGallopBleClient extends EtherGallopClient {
       _reportNotificationsReady = true;
       _trace('configure[$generation]: report notifications enabled');
       await _readReportSnapshot(id: id, generation: generation);
+      if (generation == _connectionGeneration &&
+          _status == DeviceStatus.connected) {
+        _reportRefreshTimer?.cancel();
+        _reportRefreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+          unawaited(_refreshReportSnapshot(id: id, generation: generation));
+        });
+      }
     } catch (error) {
       if (generation == _connectionGeneration) {
         _trace('configure[$generation]: failed: $error');
@@ -836,18 +896,28 @@ class EtherGallopBleClient extends EtherGallopClient {
   Future<void> _readReportSnapshot({
     required String id,
     required int generation,
+    bool scheduledRefresh = false,
   }) async {
     if (generation != _connectionGeneration ||
         _status != DeviceStatus.connected) {
       return;
     }
-    final value = await _ble.readCharacteristic(
-      QualifiedCharacteristic(
-        deviceId: id,
-        serviceId: _serviceUuid,
-        characteristicId: _reportUuid,
-      ),
-    );
+    if (_snapshotReadInProgress) return;
+    _snapshotReadInProgress = true;
+    late final List<int> value;
+    try {
+      value = await _ble.readCharacteristic(
+        QualifiedCharacteristic(
+          deviceId: id,
+          serviceId: _serviceUuid,
+          characteristicId: _reportUuid,
+        ),
+      );
+    } finally {
+      if (generation == _connectionGeneration) {
+        _snapshotReadInProgress = false;
+      }
+    }
     if (generation != _connectionGeneration ||
         _status != DeviceStatus.connected) {
       return;
@@ -855,7 +925,67 @@ class EtherGallopBleClient extends EtherGallopClient {
     // A fresh read separates this connection's report from prior notifications.
     _reportSnapshotReady = true;
     _trace('snapshot[$generation]: read returned ${value.length} bytes');
-    await _consumeReportValue(value, deviceId: id, generation: generation);
+    await _consumeReportValue(
+      value,
+      deviceId: id,
+      generation: generation,
+      scheduledRefresh: scheduledRefresh,
+    );
+    final deferredValue = _deferredReportValue;
+    _deferredReportValue = null;
+    if (deferredValue != null && generation == _connectionGeneration) {
+      await _consumeReportValue(
+        deferredValue,
+        deviceId: id,
+        generation: generation,
+      );
+    }
+  }
+
+  Future<void> _refreshReportSnapshot({
+    required String id,
+    required int generation,
+  }) async {
+    if (_refreshingReportSnapshot ||
+        _fetchingReport ||
+        generation != _connectionGeneration ||
+        _status != DeviceStatus.connected ||
+        !_reportNotificationsReady) {
+      return;
+    }
+    _refreshingReportSnapshot = true;
+    _scheduledRefreshFailureRecorded = false;
+    _scheduledRefreshSucceeded = false;
+    _scheduledRefreshStartRevision = _report?.revision;
+    try {
+      await _readReportSnapshot(
+        id: id,
+        generation: generation,
+        scheduledRefresh: true,
+      );
+      if (generation == _connectionGeneration && !_scheduledRefreshSucceeded) {
+        _recordScheduledRefreshFailure();
+      }
+    } catch (error) {
+      if (generation == _connectionGeneration) {
+        _trace('refresh[$generation]: read failed: $error');
+        _recordScheduledRefreshFailure();
+      }
+    } finally {
+      if (generation == _connectionGeneration) {
+        _refreshingReportSnapshot = false;
+        _scheduledRefreshFailureRecorded = false;
+        _scheduledRefreshSucceeded = false;
+        _scheduledRefreshStartRevision = null;
+      }
+    }
+  }
+
+  void _recordScheduledRefreshFailure() {
+    if (_scheduledRefreshFailureRecorded) return;
+    _scheduledRefreshFailureRecorded = true;
+    _reportRefreshFailureGeneration++;
+    notifyListeners();
   }
 
   Future<void> _consumeReportValue(
@@ -863,8 +993,14 @@ class EtherGallopBleClient extends EtherGallopClient {
     required String deviceId,
     required int generation,
     int staleRetries = 0,
+    bool scheduledRefresh = false,
   }) async {
     if (value.isEmpty || generation != _connectionGeneration) return;
+    if (_snapshotReadInProgress) {
+      _deferredReportValue = value;
+      _trace('report[$generation]: saved update during snapshot read');
+      return;
+    }
     if (!_reportSnapshotReady) {
       _trace('report[$generation]: ignoring update before fresh snapshot read');
       return;
@@ -873,7 +1009,10 @@ class EtherGallopBleClient extends EtherGallopClient {
     try {
       if (value.first == '{'.codeUnitAt(0)) {
         _trace('report[$generation]: direct JSON');
-        _setReport(EtherGallopReport.fromBytes(value));
+        _setReport(
+          EtherGallopReport.fromBytes(value),
+          scheduledRefresh: scheduledRefresh,
+        );
         return;
       }
 
@@ -883,21 +1022,36 @@ class EtherGallopBleClient extends EtherGallopClient {
         final count = header.getUint16(6, Endian.little);
         if (index == 0xffff && count > 0) {
           final descriptor = ReportTransferDescriptor.parse(value);
-          _sessionReportRevision = descriptor.revision;
           _trace(
             'report[$generation]: descriptor revision=${descriptor.revision} '
             'chunks=${descriptor.chunkCount} bytes=${descriptor.totalLength}',
           );
-          if (!_fetchingReport) {
-            _fetchingReport = true;
+          if (_fetchingReport) {
+            _deferredReportValue = value;
+            return;
+          }
+          _sessionReportRevision = descriptor.revision;
+          _fetchingReport = true;
+          try {
             await _fetchLargeReport(
               descriptor,
               deviceId: deviceId,
               generation: generation,
               staleRetries: staleRetries,
+              scheduledRefresh: scheduledRefresh,
             );
+          } finally {
             if (generation == _connectionGeneration) {
               _fetchingReport = false;
+              final deferredValue = _deferredReportValue;
+              _deferredReportValue = null;
+              if (deferredValue != null) {
+                await _consumeReportValue(
+                  deferredValue,
+                  deviceId: deviceId,
+                  generation: generation,
+                );
+              }
             }
           }
           return;
@@ -929,6 +1083,7 @@ class EtherGallopBleClient extends EtherGallopClient {
   Future<ReportTransferDescriptor?> _readLatestReportDescriptor({
     required String deviceId,
     required int generation,
+    required bool scheduledRefresh,
   }) async {
     final latest = await _ble.readCharacteristic(
       QualifiedCharacteristic(
@@ -939,7 +1094,10 @@ class EtherGallopBleClient extends EtherGallopClient {
     );
     if (generation != _connectionGeneration) return null;
     if (latest.isNotEmpty && latest.first == '{'.codeUnitAt(0)) {
-      _setReport(EtherGallopReport.fromBytes(latest));
+      _setReport(
+        EtherGallopReport.fromBytes(latest),
+        scheduledRefresh: scheduledRefresh,
+      );
       return null;
     }
 
@@ -957,6 +1115,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     required String deviceId,
     required int generation,
     required int staleRetries,
+    required bool scheduledRefresh,
   }) async {
     try {
       final report = await ReportTransfer.download(
@@ -968,6 +1127,7 @@ class EtherGallopBleClient extends EtherGallopClient {
         readLatestDescriptor: () => _readLatestReportDescriptor(
           deviceId: deviceId,
           generation: generation,
+          scheduledRefresh: scheduledRefresh,
         ),
         requestChunk: (revision, index) => _requestReportChunk(
           revision: revision,
@@ -978,7 +1138,7 @@ class EtherGallopBleClient extends EtherGallopClient {
         trace: (message) => _trace('report[$generation]: $message'),
       );
       if (generation == _connectionGeneration && report != null) {
-        _setReport(report);
+        _setReport(report, scheduledRefresh: scheduledRefresh);
       }
     } on TimeoutException catch (error) {
       if (generation == _connectionGeneration) {
@@ -1543,7 +1703,17 @@ class EtherGallopBleClient extends EtherGallopClient {
     return labels.every((label) => labelPattern.hasMatch(label));
   }
 
-  void _setReport(EtherGallopReport report) {
+  void _setReport(EtherGallopReport report, {bool scheduledRefresh = false}) {
+    final previousRevision = _report?.revision;
+    if (previousRevision != null &&
+        report.revision != previousRevision &&
+        !_isNewerReportRevision(report.revision, previousRevision)) {
+      _trace(
+        'report: ignored old revision=${report.revision} '
+        'current=$previousRevision',
+      );
+      return;
+    }
     if (_diagnosticsRequested &&
         report.revision != _revisionBeforeCommand &&
         _diagnosticsFingerprint(report) != _netdiagBeforeCommand &&
@@ -1559,11 +1729,28 @@ class EtherGallopBleClient extends EtherGallopClient {
     final wasDiagnosticsReady = _reportedDiagnosticsReady;
     _reportedDiagnosticsReady = diagnosticsReady;
     _report = report;
+    _reportRefreshGeneration++;
+    final refreshStartRevision = _scheduledRefreshStartRevision;
+    final newerNotificationDuringRefresh =
+        _refreshingReportSnapshot &&
+        refreshStartRevision != null &&
+        _isNewerReportRevision(report.revision, refreshStartRevision);
+    _lastReportWasScheduledRefresh =
+        scheduledRefresh || newerNotificationDuringRefresh;
+    if (scheduledRefresh || newerNotificationDuringRefresh) {
+      _scheduledRefreshSucceeded = true;
+    }
     _errorMessage = null;
     notifyListeners();
     if (diagnosticsReady && wasDiagnosticsReady != true) {
       _maybeRunAutoDiagnostics();
     }
+  }
+
+  bool _isNewerReportRevision(int candidate, int current) {
+    // The firmware revision wraps at 32 bits. Half-range ordering rejects old reports.
+    final difference = (candidate - current) & 0xffffffff;
+    return difference != 0 && difference < 0x80000000;
   }
 
   void _maybeRunAutoDiagnostics() {
@@ -1621,6 +1808,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     _disposed = true;
     _scanTimer?.cancel();
     _reconnectTimer?.cancel();
+    _reportRefreshTimer?.cancel();
     _captureSettlingTimer?.cancel();
     _captureExpiryTimer?.cancel();
     _captureNotifyTimer?.cancel();

@@ -37,7 +37,7 @@ class ShareController {
     return '$base$suffix-$daytime';
   }
 
-  /// Builds Markdown for the selected Status, Route, or Capture tab.
+  /// Builds Markdown for the selected feature tab.
   String markdown({required int tabIndex, required String title}) {
     final routeText = routeReport();
     return switch (tabIndex) {
@@ -49,7 +49,8 @@ class ShareController {
       ),
       1 =>
         '# $title\n\n${routeText.isEmpty ? 'No route probe results.' : '```text\n$routeText\n```'}',
-      _ => captureMarkdown(title: title, records: client.captureRecords),
+      2 => captureMarkdown(title: title, records: client.captureRecords),
+      _ => ptpMarkdown(title: title, report: client.report),
     };
   }
 
@@ -61,6 +62,9 @@ class ShareController {
     required Rect Function() sharePositionOrigin,
   }) async {
     if (action == ShareAction.pcap) {
+      if (tabIndex != 2) {
+        throw StateError('PCAP export is available on Capture only.');
+      }
       await sharePcap(
         title: title,
         records: client.captureRecords,

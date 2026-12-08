@@ -32,6 +32,9 @@ void main() {
     await tester.tap(find.text('Route'));
     await tester.pumpAndSettle();
     expect(find.text('Start MTR'), findsOneWidget);
+    await tester.tap(find.text('PTP'));
+    await tester.pumpAndSettle();
+    expect(find.text('PTP'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -77,6 +80,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Share as PCAP'), findsOneWidget);
+  });
+
+  testWidgets('Android PTP share sheet has Markdown and PDF only', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MyApp(client: _FakeEtherGallopClient(), platform: TargetPlatform.android),
+    );
+    await tester.tap(find.text('PTP'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Share report'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Copy as Markdown'), findsOneWidget);
+    expect(find.text('Share as PDF'), findsOneWidget);
+    expect(find.text('Share as PCAP'), findsNothing);
   });
 }
 

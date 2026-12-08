@@ -56,6 +56,118 @@ void main() {
     expect(text, contains('Incomplete Ethernet header'));
   });
 
+  test('PTP share includes visible fields and respects validity flags', () {
+    final report = EtherGallopReport(
+      revision: 2,
+      data: {
+        'linkUp': true,
+        'ipv4Configured': true,
+        'ptp': {
+          'state': 'estimating',
+          'statusCode': 0,
+          'sampleValid': true,
+          'masterValid': true,
+          'gmValid': false,
+          'observedBest': true,
+          'offsetValid': true,
+          'delayValid': false,
+          'rateValid': true,
+          'ptpTimeValid': true,
+          'announceValid': true,
+          'localId': '001122fffe334455',
+          'masterId': 'aabbccfffe667788',
+          'gmId': null,
+          'masterPortNumber': 1,
+          'domain': 0,
+          'profile': 'default',
+          'lastRxAgeMs': 120,
+          'offsetNs': 2300,
+          'pathDelayNs': null,
+          'ratePpb': 3.0,
+          'localPtpTimeNs': '1790000000123456789',
+          'syncCount': 40,
+          'followUpCount': 40,
+          'delayReqCount': 8,
+          'delayRespCount': 8,
+          'announceCount': 3,
+          'announce': {'clockClass': 248, 'stepsRemoved': 0},
+        },
+      },
+    );
+    final text = ptpMarkdown(title: 'PTP', report: report);
+    expect(text, contains('State: estimating'));
+    expect(text, contains('Receive age: 120 ms'));
+    expect(text, contains('Selected master: aabbccfffe667788'));
+    expect(text, contains('Grandmaster: —'));
+    expect(text, contains('Offset residual: 2300 ns'));
+    expect(text, contains('Path delay: —'));
+    expect(
+      text,
+      contains('Estimated local PTP timescale time: 14:13:20.1 (not UTC)'),
+    );
+    expect(text, contains('Clock class: 248'));
+    expect(text, contains('Sync count: 40'));
+  });
+
+  test('PTP export marks stale data and malformed or missing fields', () {
+    final report = EtherGallopReport(
+      revision: 3,
+      data: {
+        'linkUp': true,
+        'ipv4Configured': true,
+        'ptp': {
+          'state': 'stale',
+          'sampleValid': true,
+          'masterValid': true,
+          'gmValid': true,
+          'offsetValid': true,
+          'delayValid': true,
+          'rateValid': true,
+          'ptpTimeValid': true,
+          'localId': '001122FFFE334455',
+          'masterId': 'not-an-id',
+          'gmId': 'AABBCCFFFE667788',
+          'offsetNs': 12,
+          'pathDelayNs': 13,
+          'ratePpb': 14,
+          'localPtpTimeNs': '1790000000123456789',
+        },
+      },
+    );
+    final text = ptpMarkdown(title: 'PTP', report: report);
+    expect(text, contains('This is the last observation. It is stale.'));
+    expect(text, contains('Receive age: —'));
+    expect(text, contains('Local identity: —'));
+    expect(text, contains('Selected master: —'));
+    expect(text, contains('Grandmaster: —'));
+    expect(text, contains('Offset residual: —'));
+    expect(text, contains('Estimated local PTP timescale time: — (not UTC)'));
+  });
+
+  test(
+    'PTP error export reports code and does not claim current measurements',
+    () {
+      final report = EtherGallopReport(
+        revision: 4,
+        data: {
+          'linkUp': true,
+          'ipv4Configured': true,
+          'ptp': {
+            'state': 'error',
+            'statusCode': 7,
+            'sampleValid': true,
+            'offsetValid': true,
+            'offsetNs': 100,
+          },
+        },
+      );
+      final text = ptpMarkdown(title: 'PTP', report: report);
+      expect(text, contains('Measurements may not be current.'));
+      expect(text, contains('Status code: 7'));
+      expect(text, contains('Offset residual: —'));
+    },
+  );
+
   test('IPv6 UDP capture follows the packet row layout', () {
     final frame = <int>[
       ...List<int>.filled(12, 0),
