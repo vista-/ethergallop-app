@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:reactive_ble_platform_interface/reactive_ble_platform_interface.dart';
@@ -11,6 +13,7 @@ import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/domain/capture_store.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/data/ble/report_transfer.dart';
+import 'package:ethergallop/data/ble/ota_protocol.dart';
 
 const _serviceId = '7B9E4D4E-1A6B-4E81-9A6D-454748000001';
 const _reportId = '7B9E4D4E-1A6B-4E81-9A6D-454748000002';
@@ -19,6 +22,7 @@ const _reportControlId = '7B9E4D4E-1A6B-4E81-9A6D-454748000004';
 const _captureStatusId = '7B9E4D4E-1A6B-4E81-9A6D-454748000005';
 const _captureStreamId = '7B9E4D4E-1A6B-4E81-9A6D-454748000006';
 const _lastDeviceKey = 'last_ethergallop_device_id';
+const _otaMaxSize = 2 * 1024 * 1024;
 
 /// Shows the current connection step for the selected tester.
 enum DeviceStatus {
@@ -171,6 +175,24 @@ abstract class EtherGallopClient extends ChangeNotifier {
 
   /// Removes local records. Loss counters remain until a new capture starts.
   void clearCaptureRecords();
+
+  /// Whether this connected tester exposes the OTA service.
+  bool get otaSupported => false;
+
+  /// Whether an OTA transfer or post-reboot check is active.
+  bool get otaBusy => false;
+
+  /// Fraction of file bytes committed to flash.
+  double get otaProgress => 0;
+
+  /// Current OTA progress or outcome message.
+  String? get otaMessage => null;
+
+  /// Transfers the selected binary, verifies it, and activates it.
+  Future<void> startFirmwareUpdate(String path) async {}
+
+  /// Aborts an active transfer and waits until the tester returns to Idle.
+  Future<void> cancelFirmwareUpdate() async {}
 }
 
 /// Implements tester operations through Bluetooth GATT characteristics.
@@ -232,6 +254,27 @@ class EtherGallopBleClient extends EtherGallopClient {
   bool _diagnosticsInFlight = false;
   Timer? _diagnosticsTimeoutTimer;
   bool? _reportedDiagnosticsReady;
+  bool _otaDiscovered = false;
+  bool _otaBusy = false;
+  double _otaProgress = 0;
+  String? _otaMessage;
+  QualifiedCharacteristic? _otaControl;
+  QualifiedCharacteristic? _otaData;
+  QualifiedCharacteristic? _otaStatusCharacteristic;
+  StreamSubscription<CharacteristicValue>? _otaSubscription;
+  OtaStatus? _otaStatus;
+  String? _otaPath;
+  int? _otaBoardId;
+  int? _otaSize;
+  List<int>? _otaDigest;
+  String? _firmwareVersionBeforeUpdate;
+  bool _otaActivated = false;
+  bool _otaReceiving = false;
+  bool _otaActivationOutcomeUnknown = false;
+  int? _otaGenerationBeforeActivation;
+  String? _boardVersionBeforeUpdate;
+  bool _otaCancelRequested = false;
+  Completer<void>? _otaOperationStopped;
 
   StreamSubscription<BleStatus>? _statusSubscription;
   StreamSubscription<ConnectionStateUpdate>? _connectionEventsSubscription;
@@ -250,6 +293,10 @@ class EtherGallopBleClient extends EtherGallopClient {
   static final _reportControlUuid = Uuid.parse(_reportControlId);
   static final _captureStatusUuid = Uuid.parse(_captureStatusId);
   static final _captureStreamUuid = Uuid.parse(_captureStreamId);
+  static final _otaServiceUuid = Uuid.parse(OtaProtocol.serviceId);
+  static final _otaControlUuid = Uuid.parse(OtaProtocol.controlId);
+  static final _otaDataUuid = Uuid.parse(OtaProtocol.dataId);
+  static final _otaStatusUuid = Uuid.parse(OtaProtocol.statusId);
 
   @override
   DeviceStatus get status => _status;
@@ -280,6 +327,15 @@ class EtherGallopBleClient extends EtherGallopClient {
 
   @override
   bool get diagnosticsRequested => _diagnosticsRequested;
+
+  @override
+  bool get otaSupported => _otaDiscovered && _report != null;
+  @override
+  bool get otaBusy => _otaBusy;
+  @override
+  double get otaProgress => _otaProgress;
+  @override
+  String? get otaMessage => _otaMessage;
 
   @override
   bool get connectivityActionBusy => _connectivityActionBusy;
@@ -426,6 +482,8 @@ class EtherGallopBleClient extends EtherGallopClient {
     await _connectionSubscription?.cancel();
     await _reportSubscription?.cancel();
     await _captureSubscription?.cancel();
+    await _otaSubscription?.cancel();
+    _otaSubscription = null;
     _resetCaptureConnection();
     _activeDeviceId = null;
     _deviceName = null;
@@ -520,6 +578,8 @@ class EtherGallopBleClient extends EtherGallopClient {
     await _connectionSubscription?.cancel();
     await _reportSubscription?.cancel();
     await _captureSubscription?.cancel();
+    await _otaSubscription?.cancel();
+    _otaSubscription = null;
     _resetCaptureConnection();
     _reportNotificationsReady = false;
     _reportSnapshotReady = false;
@@ -552,6 +612,7 @@ class EtherGallopBleClient extends EtherGallopClient {
               _captureStatusUuid,
               _captureStreamUuid,
             ],
+            _otaServiceUuid: [_otaControlUuid, _otaDataUuid, _otaStatusUuid],
           },
           connectionTimeout: const Duration(seconds: 20),
         )
@@ -640,6 +701,13 @@ class EtherGallopBleClient extends EtherGallopClient {
     _deferredReportValue = null;
     unawaited(_reportSubscription?.cancel());
     _reportSubscription = null;
+    unawaited(_otaSubscription?.cancel());
+    _otaSubscription = null;
+    _otaControl = null;
+    _otaData = null;
+    _otaStatusCharacteristic = null;
+    _otaDiscovered = false;
+    _otaStatus = null;
   }
 
   @override
@@ -898,6 +966,8 @@ class EtherGallopBleClient extends EtherGallopClient {
         return;
       }
       _securedGeneration = generation;
+      await _configureOta(id, generation, services);
+      if (generation != _connectionGeneration) return;
       final captureStream = service.single.characteristics.where(
         (item) => item.characteristicId == _captureStreamUuid,
       );
@@ -1060,6 +1130,462 @@ class EtherGallopBleClient extends EtherGallopClient {
             'Could not secure the connection to $name. Retrying automatically.';
         _scheduleReconnect(id, name);
       }
+    }
+  }
+
+  Future<void> _configureOta(
+    String id,
+    int generation,
+    List<DiscoveredService> services,
+  ) async {
+    _otaDiscovered = false;
+    _otaControl = null;
+    _otaData = null;
+    _otaStatusCharacteristic = null;
+    await _otaSubscription?.cancel();
+    _otaSubscription = null;
+    final service = services.where((item) => item.serviceId == _otaServiceUuid);
+    if (service.isEmpty) {
+      _otaMessage = 'OTA unsupported: this tester has no OTA service.';
+      notifyListeners();
+      return;
+    }
+    try {
+      final discovered = service.single;
+      final control = discovered.characteristics.singleWhere(
+        (item) => item.characteristicId == _otaControlUuid,
+      );
+      final data = discovered.characteristics.singleWhere(
+        (item) => item.characteristicId == _otaDataUuid,
+      );
+      final status = discovered.characteristics.singleWhere(
+        (item) => item.characteristicId == _otaStatusUuid,
+      );
+      if (!control.isWritableWithResponse ||
+          !data.isWritableWithResponse ||
+          !status.isReadable ||
+          !status.isNotifiable) {
+        throw StateError('OTA characteristics have incompatible properties.');
+      }
+      _otaControl = QualifiedCharacteristic(
+        deviceId: id,
+        serviceId: _otaServiceUuid,
+        characteristicId: _otaControlUuid,
+      );
+      _otaData = QualifiedCharacteristic(
+        deviceId: id,
+        serviceId: _otaServiceUuid,
+        characteristicId: _otaDataUuid,
+      );
+      _otaStatusCharacteristic = QualifiedCharacteristic(
+        deviceId: id,
+        serviceId: _otaServiceUuid,
+        characteristicId: _otaStatusUuid,
+      );
+      final statusInstance = CharacteristicInstance(
+        deviceId: id,
+        serviceId: status.serviceId,
+        serviceInstanceId: discovered.serviceInstanceId,
+        characteristicId: status.characteristicId,
+        characteristicInstanceId: status.characteristicInstanceId,
+      );
+      _otaSubscription = _ble.characteristicValueStream
+          .where((update) => update.characteristic == statusInstance)
+          .listen((update) {
+            try {
+              _acceptOtaStatus(OtaStatus.parse(update.result.dematerialize()));
+            } catch (error) {
+              _otaMessage = 'Unsupported OTA Status: $error';
+              notifyListeners();
+            }
+          });
+      await ReactiveBlePlatform.instance
+          .subscribeToNotifications(statusInstance)
+          .first
+          .timeout(const Duration(seconds: 5));
+      if (generation != _connectionGeneration) return;
+      _otaDiscovered = true;
+      try {
+        final statusNow = await _readOtaStatus();
+        if (generation != _connectionGeneration) return;
+        _acceptOtaStatus(statusNow);
+      } catch (error) {
+        _otaMessage = 'OTA Status read unavailable: $error';
+      }
+      if (_otaBusy && _otaReceiving && _otaDigest != null && !_otaActivated) {
+        await _writeOtaControl(
+          OtaProtocol.startValue(
+            boardId: _otaBoardId!,
+            size: _otaSize!,
+            sha256: _otaDigest!,
+          ),
+        );
+      }
+      notifyListeners();
+    } catch (error) {
+      _otaDiscovered = false;
+      _otaMessage = 'Could not initialize OTA: $error';
+      await _otaSubscription?.cancel();
+      _otaSubscription = null;
+      notifyListeners();
+    }
+  }
+
+  void _acceptOtaStatus(OtaStatus status) {
+    _otaStatus = status;
+    if (_otaSize != null && status.totalSize == _otaSize! && _otaSize! > 0) {
+      _otaProgress = (status.committedOffset / _otaSize!)
+          .clamp(0, 1)
+          .toDouble();
+    }
+    if (status.hasError) {
+      _otaMessage = status.isKnownError
+          ? 'OTA device error ${status.error}.'
+          : 'Unsupported OTA error ${status.error}.';
+    }
+    notifyListeners();
+  }
+
+  Future<OtaStatus> _readOtaStatus() async {
+    final characteristic = _otaStatusCharacteristic;
+    if (characteristic == null) throw StateError('OTA Status is unavailable.');
+    final bytes = await _ble.readCharacteristic(characteristic);
+    if (bytes.length != 43) {
+      throw StateError(
+        'OTA Status read returned ${bytes.length} bytes; expected 43.',
+      );
+    }
+    return OtaStatus.parse(bytes);
+  }
+
+  Future<OtaStatus> _readOtaStatusAfterReconnect() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (DateTime.now().isBefore(deadline)) {
+      await _waitForOtaConnection(deadline.difference(DateTime.now()));
+      try {
+        return await _readOtaStatus();
+      } catch (error) {
+        if (error.toString().contains('expected 43')) rethrow;
+        _trace('OTA Status read raced with disconnect; retrying: $error');
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+    throw TimeoutException('Could not read OTA Status after reconnect.');
+  }
+
+  Future<void> _writeOtaControl(List<int> value) async {
+    final characteristic = _otaControl;
+    if (characteristic == null) throw StateError('OTA Control is unavailable.');
+    await _ble.writeCharacteristicWithResponse(characteristic, value: value);
+  }
+
+  Future<void> _waitForOtaState(
+    Set<int> states,
+    Duration timeout, {
+    bool allowDuringCancel = false,
+  }) async {
+    final until = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(until)) {
+      if (_otaCancelRequested && !allowDuringCancel) {
+        throw StateError('Firmware update cancelled.');
+      }
+      if (_status == DeviceStatus.connected &&
+          _securedGeneration == _connectionGeneration) {
+        OtaStatus? status;
+        try {
+          status = await _readOtaStatus();
+        } catch (error) {
+          _trace('OTA Status read retry: $error');
+        }
+        if (status != null) {
+          _acceptOtaStatus(status);
+          if (!status.isKnownError) {
+            throw StateError('Unsupported OTA error ${status.error}.');
+          }
+          if (status.hasError)
+            throw StateError('OTA device error ${status.error}.');
+          if (!status.isKnownState)
+            throw StateError('Unsupported OTA state ${status.state}.');
+          if (states.contains(status.state)) return;
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    }
+    throw TimeoutException(
+      'Timed out waiting for OTA state ${states.join(', ')}.',
+    );
+  }
+
+  Future<void> _waitForOtaConnection(Duration timeout) async {
+    final until = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(until)) {
+      if (_otaCancelRequested) throw StateError('Firmware update cancelled.');
+      if (_status == DeviceStatus.connected &&
+          _securedGeneration == _connectionGeneration &&
+          _otaDiscovered &&
+          _otaData != null) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    throw TimeoutException('Tester did not reconnect within 30 seconds.');
+  }
+
+  Future<void> _sendOtaImage() async {
+    final file = File(_otaPath!);
+    final handle = await file.open();
+    try {
+      var offset = _otaStatus?.committedOffset ?? 0;
+      final maxPayload = (_negotiatedAttMtu - 7).clamp(1, 512).toInt();
+      while (offset < _otaSize!) {
+        await _waitForOtaConnection(const Duration(seconds: 30));
+        if (_otaCancelRequested) throw StateError('Firmware update cancelled.');
+        final status = await _readOtaStatusAfterReconnect();
+        _acceptOtaStatus(status);
+        if (status.hasError)
+          throw StateError('OTA device error ${status.error}.');
+        if (status.state != 1) {
+          await _waitForOtaState({1}, const Duration(seconds: 20));
+          continue;
+        }
+        offset = status.committedOffset;
+        if (offset >= _otaSize!) break;
+        await handle.setPosition(offset);
+        final chunk = await handle.read(maxPayload);
+        if (chunk.isEmpty)
+          throw StateError('Firmware file ended before its declared size.');
+        try {
+          await _ble.writeCharacteristicWithResponse(
+            _otaData!,
+            value: OtaProtocol.dataValue(offset, chunk),
+          );
+        } catch (error) {
+          _trace(
+            'OTA data write unresolved; reconciling committed offset: $error',
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+        final committed = offset + chunk.length;
+        final deadline = DateTime.now().add(const Duration(seconds: 15));
+        while (DateTime.now().isBefore(deadline)) {
+          await _waitForOtaConnection(const Duration(seconds: 30));
+          final latest = await _readOtaStatusAfterReconnect();
+          _acceptOtaStatus(latest);
+          if (latest.hasError)
+            throw StateError('OTA device error ${latest.error}.');
+          if (latest.committedOffset >= committed) {
+            offset = latest.committedOffset;
+            break;
+          }
+          if (latest.committedOffset != offset) {
+            offset = latest.committedOffset;
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+        if (DateTime.now().isAfter(deadline))
+          offset = _otaStatus?.committedOffset ?? offset;
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+
+  @override
+  Future<void> startFirmwareUpdate(String path) async {
+    if (_otaBusy) throw StateError('A firmware update is already active.');
+    if (!otaSupported || _securedGeneration != _connectionGeneration) {
+      throw StateError('Connect to an OTA-capable tester first.');
+    }
+    final boardVersion = _report?.data['boardVersion'];
+    final boardId = switch (boardVersion) {
+      'v0.67-YB' => 1,
+      'dev-WS-S3-ETH' => 2,
+      _ => null,
+    };
+    if (boardId == null)
+      throw StateError('Unsupported board version: $boardVersion.');
+    final file = File(path);
+    final size = await file.length();
+    if (size < 1 || size > _otaMaxSize) {
+      throw StateError('Firmware file must be between 1 byte and 2 MiB.');
+    }
+    final digest = (await file.openRead().transform(sha256).first).bytes;
+    _otaPath = path;
+    _otaBoardId = boardId;
+    _otaSize = size;
+    _otaDigest = digest;
+    _firmwareVersionBeforeUpdate = _report?.data['firmwareVersion'] as String?;
+    _boardVersionBeforeUpdate = boardVersion as String?;
+    _otaBusy = true;
+    _otaOperationStopped = Completer<void>();
+    _otaCancelRequested = false;
+    _otaActivated = false;
+    _otaReceiving = false;
+    _otaActivationOutcomeUnknown = false;
+    _otaGenerationBeforeActivation = null;
+    _otaProgress = 0;
+    _otaMessage = 'Preparing firmware transfer.';
+    notifyListeners();
+    try {
+      final current = await _readOtaStatus();
+      if (!current.bootConfirmed)
+        throw StateError('Tester boot is not confirmed yet.');
+      if (current.state == 4)
+        throw StateError('Tester is already activating firmware.');
+      _otaReceiving = true;
+      await _writeOtaControl(
+        OtaProtocol.startValue(boardId: boardId, size: size, sha256: digest),
+      );
+      await _waitForOtaState({1}, const Duration(seconds: 20));
+      _otaMessage = 'Transferring firmware.';
+      notifyListeners();
+      await _sendOtaImage();
+      await _waitForOtaState({1}, const Duration(seconds: 5));
+      if ((_otaStatus?.committedOffset ?? 0) != size) {
+        throw StateError('Committed offset does not match the firmware size.');
+      }
+      await _writeOtaControl([OtaProtocol.end]);
+      await _waitForOtaState({3}, const Duration(seconds: 60));
+      final verified = await _readOtaStatus();
+      if (verified.sha256 == null || verified.sha256!.length != 32) {
+        throw StateError('Full OTA Status digest is unavailable.');
+      }
+      if (!_bytesEqual(verified.sha256!, digest)) {
+        throw StateError('Flashed SHA-256 does not match the firmware file.');
+      }
+      if (verified.state != 3) throw StateError('Firmware was not verified.');
+      _otaReceiving = false;
+      _otaMessage = 'Firmware verified. Restarting tester.';
+      notifyListeners();
+      _otaActivated = true;
+      _otaGenerationBeforeActivation = _connectionGeneration;
+      _otaActivationOutcomeUnknown = true;
+      try {
+        await _writeOtaControl([OtaProtocol.activate]);
+        _otaActivationOutcomeUnknown = false;
+      } catch (error) {
+        _trace('OTA activation response unresolved: $error');
+      }
+      final deadline = DateTime.now().add(const Duration(seconds: 150));
+      while (DateTime.now().isBefore(deadline)) {
+        if (_connectionGeneration > _otaGenerationBeforeActivation! &&
+            _status == DeviceStatus.connected &&
+            _report != null) {
+          if (!otaSupported) {
+            final version = _report?.data['firmwareVersion'];
+            final board = _report?.data['boardVersion'];
+            if (board != _boardVersionBeforeUpdate) {
+              _otaMessage =
+                  'Firmware update failed: tester board identity changed.';
+            } else if (version == _firmwareVersionBeforeUpdate) {
+              _otaMessage =
+                  'Rollback likely: previous firmware version $version is running.';
+            } else if (version is String) {
+              _otaMessage =
+                  'Firmware version $version is running; OTA boot confirmation is unavailable.';
+            } else {
+              _otaMessage =
+                  'Post-boot outcome indeterminate: OTA Status is unavailable.';
+            }
+            break;
+          }
+          try {
+            final postBoot = await _readOtaStatus();
+            _acceptOtaStatus(postBoot);
+            if (postBoot.bootConfirmed) {
+              final version = _report?.data['firmwareVersion'];
+              final board = _report?.data['boardVersion'];
+              if (board != _boardVersionBeforeUpdate) {
+                _otaMessage =
+                    'Firmware update failed: tester board identity changed.';
+              } else if (version is String &&
+                  version != _firmwareVersionBeforeUpdate) {
+                _otaMessage = 'Firmware update confirmed: $version.';
+              } else {
+                _otaMessage = 'Update outcome indeterminate: firmware version did not change.';
+              }
+              break;
+            }
+          } catch (error) {
+            _trace('OTA post-boot check retry: $error');
+          }
+        }
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      if (_otaMessage == 'Firmware verified. Restarting tester.') {
+        _otaMessage = _otaActivationOutcomeUnknown
+            ? 'Activation outcome unknown; reconnect and inspect firmware status.'
+            : 'Tester did not reconnect to confirm the new firmware.';
+      }
+    } catch (error) {
+      if (_otaCancelRequested) {
+        _otaMessage = 'Firmware update cancelled.';
+      } else {
+        _otaMessage = 'Firmware update failed: $error';
+        rethrow;
+      }
+    } finally {
+      _otaReceiving = false;
+      _otaBusy = false;
+      if (!(_otaOperationStopped?.isCompleted ?? true)) {
+        _otaOperationStopped!.complete();
+      }
+      notifyListeners();
+    }
+  }
+
+  bool _bytesEqual(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var difference = 0;
+    for (var i = 0; i < a.length; i++) {
+      difference |= a[i] ^ b[i];
+    }
+    return difference == 0;
+  }
+
+  @override
+  Future<void> cancelFirmwareUpdate() async {
+    if (!_otaBusy || _otaActivated) return;
+    _otaCancelRequested = true;
+    try {
+      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      while (DateTime.now().isBefore(deadline) &&
+          !(_status == DeviceStatus.connected &&
+              _securedGeneration == _connectionGeneration &&
+              _otaDiscovered &&
+              _otaControl != null)) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      if (_status == DeviceStatus.connected && _otaDiscovered) {
+        final status = await _readOtaStatus();
+        if (status.state == 1 ||
+            status.state == 2 ||
+            status.state == 5 ||
+            status.state == 6) {
+          await _writeOtaControl([OtaProtocol.abort]);
+          await _waitForOtaState(
+            {0},
+            const Duration(seconds: 15),
+            allowDuringCancel: true,
+          );
+        }
+        _otaMessage = status.state == 3
+            ? 'Update cancelled before activation; verified firmware remains inactive.'
+            : 'Firmware update cancelled.';
+      } else {
+        _otaMessage = 'Cancellation pending; reconnect and inspect OTA Status.';
+      }
+      await _otaOperationStopped?.future.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {},
+      );
+    } catch (error) {
+      _otaMessage =
+          'Could not confirm cancellation; inspect OTA Status after reconnect: $error';
+    } finally {
+      _otaCancelRequested = false;
+      notifyListeners();
     }
   }
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' as material;
+import 'package:file_picker/file_picker.dart';
 
 import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
@@ -34,6 +35,8 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   bool _sawDisconnectAfterSave = false;
   bool _wasConnected = false;
   String? _editingDeviceName;
+  bool _choosingFirmware = false;
+  String? _firmwarePickerError;
 
   EtherGallopClient get client => widget.client;
 
@@ -113,6 +116,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   Future<void> _save() async {
     if (_saving ||
         _disconnecting ||
+        client.otaBusy ||
         _saveWarning ||
         _reportedTesterName == null)
       return;
@@ -158,6 +162,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   }
 
   Future<void> _disconnect() async {
+    if (client.otaBusy) return;
     setState(() {
       _disconnecting = true;
       _editError = null;
@@ -168,6 +173,39 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
       if (mounted) setState(() => _editError = '$error');
     } finally {
       if (mounted) setState(() => _disconnecting = false);
+    }
+  }
+
+  Future<void> _chooseFirmware() async {
+    if (_choosingFirmware || client.otaBusy || !client.otaSupported) return;
+    setState(() {
+      _choosingFirmware = true;
+      _firmwarePickerError = null;
+    });
+    try {
+      final selection = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['bin'],
+      );
+      if (!mounted || selection == null) return;
+      final path = selection.files.single.path;
+      if (path == null || path.isEmpty) {
+        setState(() => _firmwarePickerError = 'Could not access that file.');
+        return;
+      }
+      await client.startFirmwareUpdate(path);
+    } catch (error) {
+      if (mounted) setState(() => _firmwarePickerError = '$error');
+    } finally {
+      if (mounted) setState(() => _choosingFirmware = false);
+    }
+  }
+
+  Future<void> _cancelFirmwareUpdate() async {
+    try {
+      await client.cancelFirmwareUpdate();
+    } catch (error) {
+      if (mounted) setState(() => _firmwarePickerError = '$error');
     }
   }
 
@@ -300,10 +338,111 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
           if (connected && _expanded) ...[
             const SizedBox(height: 6),
             DashboardDataRow(label: 'Board', value: _detail('boardVersion')),
-            DashboardDataRow(
-              label: 'Firmware',
-              value: _detail('firmwareVersion'),
+            Row(
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: Text(
+                    'Firmware',
+                    style: dashboardBodyTextStyle(context)
+                        .copyWith(color: dashboardMutedColor(context)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    _detail('firmwareVersion'),
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: dashboardBodyTextStyle(context),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                material.Tooltip(
+                  message: client.otaSupported
+                      ? 'Choose a firmware file to install'
+                      : 'Install OTA-capable firmware over serial first.',
+                  child: DashboardButtonClip(
+                    child: DashboardActionButton(
+                      key: const ValueKey('firmware-update-button'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      color: client.otaSupported
+                          ? dashboardActionColor(context)
+                          : dashboardNeutralFillColor(context),
+                      onPressed:
+                          !client.otaSupported ||
+                              client.otaBusy ||
+                              _choosingFirmware
+                          ? null
+                          : _chooseFirmware,
+                      child: _choosingFirmware
+                          ? dashboardProgressIndicator(context, radius: 8)
+                          : const Text('Update'),
+                    ),
+                  ),
+                ),
+              ],
             ),
+            if (!client.otaSupported) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Install OTA-capable firmware over serial first.',
+                style: dashboardBodyTextStyle(context)
+                    .copyWith(color: dashboardMutedColor(context)),
+              ),
+            ],
+            if (client.otaSupported) ...[
+              if (client.otaBusy) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: DashboardButtonClip(
+                    child: DashboardActionButton(
+                      key: const ValueKey('firmware-update-cancel-button'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      color: dashboardErrorColor(context),
+                      onPressed: _cancelFirmwareUpdate,
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                ),
+              ],
+              if (client.otaBusy) ...[
+                const SizedBox(height: 8),
+                Semantics(
+                  label: 'Firmware update progress',
+                  value: '${(client.otaProgress.clamp(0, 1) * 100).round()}%',
+                  child: material.LinearProgressIndicator(
+                    value: client.otaProgress.clamp(0, 1).toDouble(),
+                  ),
+                ),
+              ],
+              if (client.otaMessage != null &&
+                  client.otaMessage!.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  client.otaMessage!,
+                  key: const ValueKey('firmware-update-message'),
+                  style: dashboardBodyTextStyle(context)
+                      .copyWith(color: dashboardMutedColor(context)),
+                ),
+              ],
+              if (_firmwarePickerError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _firmwarePickerError!,
+                  style: dashboardBodyTextStyle(context)
+                      .copyWith(color: dashboardErrorColor(context)),
+                ),
+              ],
+            ],
             const SizedBox(height: 12),
             _settingsField(
               context,
@@ -340,7 +479,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                         color: canSave
                             ? const Color(0xFFB45309)
                             : dashboardNeutralFillColor(context),
-                        onPressed: canSave ? _save : null,
+                        onPressed: canSave && !client.otaBusy ? _save : null,
                         child: _saving
                             ? dashboardProgressIndicator(context)
                             : Text(
@@ -361,7 +500,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                         key: const ValueKey('tester-disconnect-button'),
                         padding: const EdgeInsets.symmetric(vertical: 11),
                         color: const Color(0xFFB42318),
-                        onPressed: _saving || _disconnecting
+                        onPressed: _saving || _disconnecting || client.otaBusy
                             ? null
                             : _disconnect,
                         child: _disconnecting
