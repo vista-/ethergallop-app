@@ -5,6 +5,7 @@ import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/app/main.dart';
 import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/features/capture/capture_page.dart';
+import 'package:ethergallop/features/dashboard/dashboard_common.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -1180,12 +1181,286 @@ void main() {
     final diagnosticsTop = tester.getTopLeft(find.text('IP diagnostics')).dy;
     final lldpTop = tester.getTopLeft(find.text('LLDP neighbor')).dy;
     final connectionTop = tester
-        .getTopLeft(find.text('Connected to EtherGallop'))
+        .getTopLeft(find.text('Loading tester details…').first)
         .dy;
     expect(connectivityTop, lessThan(diagnosticsTop));
     expect(diagnosticsTop, lessThan(lldpTop));
     expect(lldpTop, lessThan(connectionTop));
   });
+
+  testWidgets('tester title uses the same inset as other panel titles', (
+    tester,
+  ) async {
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': false,
+          'ipv4Configured': false,
+          'deviceName': 'Bench Tester',
+        },
+      );
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
+
+    final connectivity = find.text('Connectivity');
+    final testerTitle = find.text('Bench Tester');
+    final connectivityPanel = find.ancestor(
+      of: connectivity,
+      matching: find.byType(DashboardPanel),
+    );
+    final testerPanel = find.ancestor(
+      of: testerTitle,
+      matching: find.byType(DashboardPanel),
+    );
+    final connectivityInset =
+        tester.getTopLeft(connectivity) - tester.getTopLeft(connectivityPanel);
+    final testerInset =
+        tester.getTopLeft(testerTitle) - tester.getTopLeft(testerPanel);
+    expect(testerInset.dx, connectivityInset.dx);
+    expect(testerInset.dy, connectivityInset.dy);
+    await tester.ensureVisible(testerTitle);
+    await tester.pumpAndSettle();
+    final titleTop = tester.getTopLeft(testerTitle).dy;
+    await tester.tapAt(Offset(tester.getCenter(testerTitle).dx, titleTop - 8));
+    await tester.pumpAndSettle();
+    expect(find.text('Board'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
+  testWidgets('tester identity waits for Save and warns before disconnect', (
+    tester,
+  ) async {
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..currentDeviceName = 'EtherGallop'
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': false,
+          'ipv4Configured': false,
+          'deviceName': 'Bench Tester',
+          'boardVersion': 'Board rev 2',
+          'firmwareVersion': '1.4.0',
+        },
+      );
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
+    await tester.tap(find.byTooltip('Expand tester details'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bench Tester'), findsNWidgets(2));
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is DashboardDataRow && widget.label == 'Tester',
+      ),
+      findsNothing,
+    );
+    expect(find.text('Board rev 2'), findsOneWidget);
+    expect(find.text('1.4.0'), findsOneWidget);
+    final name = find.byKey(const ValueKey('tester-name-field'));
+    final pin = find.byKey(const ValueKey('tester-pin-field'));
+    expect(name, findsOneWidget);
+    expect(pin, findsOneWidget);
+    await tester.enterText(name, 'New Bench');
+    await tester.enterText(pin, '000007');
+    await tester.pump();
+    expect(client.identityNameCalls, isEmpty);
+    expect(client.identityPinCalls, isEmpty);
+
+    final save = find.byKey(const ValueKey('tester-save-button'));
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(client.identityCombinedCalls, [('New Bench', '000007')]);
+    expect(
+      find.text(
+        'Tester disconnected. Reconnect and pair again using the new PIN. If pairing fails, remove its old Bluetooth pairing first.',
+      ),
+      findsOneWidget,
+    );
+    final disconnect = find.byKey(const ValueKey('tester-disconnect-button'));
+    await tester.ensureVisible(disconnect);
+    await tester.pumpAndSettle();
+    expect(disconnect, findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text('Disconnect')).style?.color,
+      CupertinoColors.white,
+    );
+    await tester.tap(disconnect);
+    await tester.pumpAndSettle();
+    expect(client.disconnectCalls, 1);
+  });
+
+  testWidgets('tapping outside tester fields dismisses the keyboard', (
+    tester,
+  ) async {
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': false,
+          'ipv4Configured': false,
+          'deviceName': 'Bench Tester',
+        },
+      );
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
+    await tester.tap(find.byTooltip('Expand tester details'));
+    await tester.pumpAndSettle();
+    for (final key in ['tester-name-field', 'tester-pin-field']) {
+      final field = find.byKey(ValueKey(key));
+      final editable = find.descendant(
+        of: field,
+        matching: find.byType(EditableText),
+      );
+      await tester.ensureVisible(field);
+      await tester.tap(field);
+      await tester.pump();
+      expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+      await tester.tap(find.text('Board'));
+      await tester.pump();
+      expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isFalse);
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
+  testWidgets('tapping outside capture filter dismisses the keyboard', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: _FakeEtherGallopClient()),
+    );
+    await tester.tap(find.text('Capture'));
+    await tester.pumpAndSettle();
+    final filter = find.byType(CupertinoSearchTextField);
+    final editable = find.descendant(
+      of: filter,
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(filter);
+    await tester.pump();
+    expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+    await tester.tap(find.text('Packet capture'));
+    await tester.pump();
+    expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isFalse);
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
+  testWidgets('changing only PIN does not rewrite the tester name', (
+    tester,
+  ) async {
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..currentDeviceName = 'EtherGallop'
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': false,
+          'ipv4Configured': false,
+          'deviceName': 'Bench Tester',
+        },
+      );
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
+    await tester.tap(find.byTooltip('Expand tester details'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('tester-pin-field')),
+      '000007',
+    );
+    await tester.pump();
+    final save = find.byKey(const ValueKey('tester-save-button'));
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(client.identityPinCalls, ['000007']);
+    expect(client.identityCombinedCalls, isEmpty);
+    expect(client.identityNameCalls, isEmpty);
+  });
+
+  testWidgets(
+    'report identity replaces advertised draft without enabling Save',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final client = _FakeEtherGallopClient()
+        .._status = DeviceStatus.connected
+        ..currentDeviceName = 'EG-ABCD';
+      await tester.pumpWidget(
+        MyApp(platform: TargetPlatform.iOS, client: client),
+      );
+      await tester.tap(find.byTooltip('Expand tester details'));
+      await tester.pumpAndSettle();
+
+      final name = find.byKey(const ValueKey('tester-name-field'));
+      final save = find.byKey(const ValueKey('tester-save-button'));
+      expect(find.text('Loading tester details…'), findsWidgets);
+      expect(tester.widget<CupertinoTextField>(name).controller!.text, isEmpty);
+      expect(tester.widget<DashboardActionButton>(save).onPressed, isNull);
+
+      client.publishReport(
+        const EtherGallopReport(
+          revision: 1,
+          data: {
+            'linkUp': false,
+            'ipv4Configured': false,
+            'deviceName': 'Lab Tester North',
+          },
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<CupertinoTextField>(name).controller!.text,
+        'Lab Tester North',
+      );
+      expect(tester.widget<DashboardActionButton>(save).onPressed, isNull);
+
+      await tester.enterText(name, 'Renamed Tester');
+      await tester.pump();
+      final saveButton = tester.widget<DashboardActionButton>(save);
+      final disconnect = find.byKey(const ValueKey('tester-disconnect-button'));
+      expect(saveButton.onPressed, isNotNull);
+      expect(saveButton.color, const Color(0xFFB45309));
+      expect(saveButton.padding, const EdgeInsets.symmetric(vertical: 11));
+      expect(
+        tester.widget<DashboardActionButton>(disconnect).color,
+        const Color(0xFFB42318),
+      );
+      expect(
+        tester.widget<Text>(find.text('Save')).style?.color,
+        CupertinoColors.white,
+      );
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(save).height, tester.getSize(disconnect).height);
+      final flush = find.ancestor(
+        of: find.text('Flush Address'),
+        matching: find.byType(DashboardActionButton),
+      );
+      expect(tester.getSize(save).height, tester.getSize(flush).height);
+      for (final button in [save, disconnect]) {
+        final clip = tester.widget<ClipPath>(
+          find.ancestor(of: button, matching: find.byType(ClipPath)).first,
+        );
+        expect(
+          (clip.clipper! as ShapeBorderClipper).shape,
+          isA<ContinuousRectangleBorder>(),
+        );
+      }
+    },
+  );
 
   testWidgets('connectivity actions dispatch from current link state', (
     tester,
@@ -1826,6 +2101,10 @@ class _FakeEtherGallopClient extends EtherGallopClient {
   int captureStarts = 0;
   int captureStops = 0;
   Completer<bool>? captureStartCompleter;
+  final List<String> identityNameCalls = [];
+  final List<String> identityPinCalls = [];
+  final List<(String, String)> identityCombinedCalls = [];
+  int disconnectCalls = 0;
 
   @override
   DeviceStatus get status => _status;
@@ -1892,6 +2171,31 @@ class _FakeEtherGallopClient extends EtherGallopClient {
 
   @override
   Future<void> connect(DeviceCandidate device) async {}
+
+  @override
+  Future<bool> setName(String name) async {
+    identityNameCalls.add(name);
+    return true;
+  }
+
+  @override
+  Future<bool> setPin(String pin) async {
+    identityPinCalls.add(pin);
+    return true;
+  }
+
+  @override
+  Future<bool> setNameAndPin(String name, String pin) async {
+    identityCombinedCalls.add((name, pin));
+    return true;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    disconnectCalls++;
+    _status = DeviceStatus.disconnected;
+    notifyListeners();
+  }
 
   @override
   Future<void> runDiagnostics() async {

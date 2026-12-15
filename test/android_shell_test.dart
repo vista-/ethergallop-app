@@ -134,6 +134,18 @@ class _FakeEtherGallopClient extends EtherGallopClient {
   Future<void> connect(DeviceCandidate device) async {}
 
   @override
+  Future<void> disconnect() async {}
+
+  @override
+  Future<bool> setName(String name) async => false;
+
+  @override
+  Future<bool> setPin(String pin) async => false;
+
+  @override
+  Future<bool> setNameAndPin(String name, String pin) async => false;
+
+  @override
   Future<void> runDiagnostics() async {}
 
   @override

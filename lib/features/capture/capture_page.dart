@@ -215,6 +215,11 @@ class _CapturePageState extends State<CapturePage> {
                                             ? material.TextField(
                                                 controller: _filterController,
                                                 onChanged: _setFilter,
+                                                onTapOutside: (_) =>
+                                                    FocusManager
+                                                        .instance
+                                                        .primaryFocus
+                                                        ?.unfocus(),
                                                 decoration:
                                                     const material.InputDecoration(
                                                       hintText:
@@ -227,10 +232,17 @@ class _CapturePageState extends State<CapturePage> {
                                                           material.OutlineInputBorder(),
                                                     ),
                                               )
-                                            : CupertinoSearchTextField(
-                                                controller: _filterController,
-                                                placeholder: 'Display filter',
-                                                onChanged: _setFilter,
+                                            : TapRegion(
+                                                onTapOutside: (_) =>
+                                                    FocusManager
+                                                        .instance
+                                                        .primaryFocus
+                                                        ?.unfocus(),
+                                                child: CupertinoSearchTextField(
+                                                  controller: _filterController,
+                                                  placeholder: 'Display filter',
+                                                  onChanged: _setFilter,
+                                                ),
                                               ),
                                       ),
                                       const SizedBox(width: 4),

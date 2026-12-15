@@ -263,7 +263,7 @@ class DashboardPanel extends StatelessWidget {
               ],
             ),
           ),
-          if (expanded != null && onToggle != null) ...[
+          if (onToggle != null) ...[
             Positioned(
               top: 0,
               left: 0,

@@ -156,6 +156,17 @@ void main() {
         ),
         findsOneWidget,
       );
+      for (final label in ['Start MTR', 'Start continuous ping']) {
+        final shape = tester.widget<DecoratedBox>(
+          find.ancestor(of: find.text(label), matching: continuousShapes),
+        );
+        expect(
+          (shape.decoration as ShapeDecoration).color,
+          CupertinoColors.tertiarySystemFill.resolveFrom(
+            tester.element(find.text(label)),
+          ),
+        );
+      }
       await tester.pump(const Duration(milliseconds: 500));
     },
   );
@@ -175,6 +186,36 @@ void main() {
     );
 
     expect(controller.cliReport, isEmpty);
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
+  testWidgets('tapping outside custom host dismisses the keyboard', (
+    tester,
+  ) async {
+    final controller = RouteProbeController(_Client());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Theme(
+          data: ThemeData(platform: TargetPlatform.iOS),
+          child: RouteProbePage(controller: controller),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Custom'));
+    await tester.pump();
+    final field = find.byType(CupertinoTextField);
+    expect(field, findsOneWidget);
+    final editable = find.descendant(
+      of: field,
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(field);
+    await tester.pump();
+    expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+    await tester.tap(find.text('MTR'));
+    await tester.pump();
+    expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isFalse);
     await tester.pump(const Duration(milliseconds: 500));
   });
 

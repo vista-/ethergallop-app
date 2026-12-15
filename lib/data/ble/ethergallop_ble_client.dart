@@ -94,6 +94,18 @@ abstract class EtherGallopClient extends ChangeNotifier {
   /// Connects to [device] and saves its ID after a valid connection.
   Future<void> connect(DeviceCandidate device);
 
+  /// Disconnects from the current tester and clears the saved connection.
+  Future<void> disconnect();
+
+  /// Saves a tester name and disconnects after the tester accepts it.
+  Future<bool> setName(String name);
+
+  /// Saves a six digit PIN and disconnects after the tester accepts it.
+  Future<bool> setPin(String pin);
+
+  /// Saves name and PIN in one command and disconnects after acceptance.
+  Future<bool> setNameAndPin(String name, String pin);
+
   /// Starts network diagnostics on the tester.
   Future<void> runDiagnostics();
 
@@ -213,6 +225,7 @@ class EtherGallopBleClient extends EtherGallopClient {
   int _connectionGeneration = 0;
   int? _sessionReportRevision;
   int? _configuredGeneration;
+  int? _securedGeneration;
   String? _activeDeviceId;
   int? _revisionBeforeCommand;
   String? _netdiagBeforeCommand;
@@ -336,6 +349,9 @@ class EtherGallopBleClient extends EtherGallopClient {
   }
 
   String? _lastDeviceId;
+  bool _identityDisconnectPending = false;
+  bool _identityDisconnectObserved = false;
+  String? _identityDisconnectMessage;
 
   Future<void> _tryAutoReconnect() async {
     if (_autoReconnectPermissionPending ||
@@ -383,6 +399,10 @@ class EtherGallopBleClient extends EtherGallopClient {
   Future<void> scan() async {
     if (!await _ensureScanPermission()) return;
     _connectionGeneration++;
+    _identityDisconnectPending = false;
+    _identityDisconnectObserved = false;
+    _identityDisconnectMessage = null;
+    _securedGeneration = null;
     _reportRefreshTimer?.cancel();
     _reportRefreshTimer = null;
     _refreshingReportSnapshot = false;
@@ -422,10 +442,12 @@ class EtherGallopBleClient extends EtherGallopClient {
     });
 
     _scanSubscription = _ble
-        .scanForDevices(withServices: const [], scanMode: ScanMode.lowLatency)
+        .scanForDevices(
+          withServices: [_serviceUuid],
+          scanMode: ScanMode.lowLatency,
+        )
         .listen(
           (device) {
-            if (device.name != 'EtherGallop') return;
             _devices[device.id] = DeviceCandidate(
               id: device.id,
               name: device.name,
@@ -465,10 +487,14 @@ class EtherGallopBleClient extends EtherGallopClient {
     if (!await _ensureConnectPermission()) return;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _identityDisconnectPending = false;
+    _identityDisconnectObserved = false;
+    _identityDisconnectMessage = null;
     _lastDeviceId = device.id;
     _scanTimer?.cancel();
     await _scanSubscription?.cancel();
     _scanSubscription = null;
+    _devices.clear();
     await _connect(device.id, device.name);
   }
 
@@ -479,6 +505,10 @@ class EtherGallopBleClient extends EtherGallopClient {
   }) async {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _identityDisconnectPending = false;
+    _identityDisconnectObserved = false;
+    _identityDisconnectMessage = null;
+    _securedGeneration = null;
     final generation = ++_connectionGeneration;
     _reportRefreshTimer?.cancel();
     _reportRefreshTimer = null;
@@ -530,6 +560,7 @@ class EtherGallopBleClient extends EtherGallopClient {
             if (generation != _connectionGeneration) return;
             _trace('connect[$generation]: ${update.connectionState}');
             if (update.connectionState == DeviceConnectionState.connected) {
+              _securedGeneration = null;
               _reconnectTimer?.cancel();
               _reconnectTimer = null;
               _status = DeviceStatus.connected;
@@ -540,27 +571,20 @@ class EtherGallopBleClient extends EtherGallopClient {
               notifyListeners();
             } else if (update.connectionState ==
                 DeviceConnectionState.disconnected) {
-              _resetCaptureConnection();
-              unawaited(_captureSubscription?.cancel());
-              _captureSubscription = null;
-              _report = null;
-              _reportNotificationsReady = false;
-              _reportSnapshotReady = false;
-              _refreshingReportSnapshot = false;
-              _sessionReportRevision = null;
-              _revisionBeforeCommand = null;
-              _netdiagBeforeCommand = null;
-              _diagnosticsRequested = false;
-              _diagnosticsInFlight = false;
-              _diagnosticsTimeoutTimer?.cancel();
-              _diagnosticsTimeoutTimer = null;
-              _reportedDiagnosticsReady = null;
-              _fetchingReport = false;
-              _reportRefreshTimer?.cancel();
-              _reportRefreshTimer = null;
-              _snapshotReadInProgress = false;
-              _deferredReportValue = null;
-              unawaited(_reportSubscription?.cancel());
+              final intentionalIdentityDisconnect = _identityDisconnectPending;
+              _cleanupDisconnectedConnection();
+              _securedGeneration = null;
+              if (intentionalIdentityDisconnect) {
+                _identityDisconnectPending = false;
+                _identityDisconnectObserved = true;
+                _reconnectTimer?.cancel();
+                _reconnectTimer = null;
+                _status = DeviceStatus.disconnected;
+                _errorMessage = _identityDisconnectMessage;
+                _activeDeviceId = null;
+                notifyListeners();
+                return;
+              }
               _errorMessage = update.failure == null
                   ? 'Disconnected from $name. Retrying automatically.'
                   : _connectionFailureMessage(
@@ -573,31 +597,191 @@ class EtherGallopBleClient extends EtherGallopClient {
           },
           onError: (Object error) {
             if (generation != _connectionGeneration) return;
-            _resetCaptureConnection();
-            unawaited(_captureSubscription?.cancel());
-            _captureSubscription = null;
-            _report = null;
-            _reportNotificationsReady = false;
-            _reportSnapshotReady = false;
-            _refreshingReportSnapshot = false;
-            _reportRefreshTimer?.cancel();
-            _reportRefreshTimer = null;
-            _snapshotReadInProgress = false;
-            _deferredReportValue = null;
-            _fetchingReport = false;
-            unawaited(_reportSubscription?.cancel());
-            _reportSubscription = null;
-            _revisionBeforeCommand = null;
-            _netdiagBeforeCommand = null;
-            _diagnosticsRequested = false;
-            _diagnosticsInFlight = false;
-            _diagnosticsTimeoutTimer?.cancel();
-            _diagnosticsTimeoutTimer = null;
-            _reportedDiagnosticsReady = null;
+            final intentionalIdentityDisconnect = _identityDisconnectPending;
+            _cleanupDisconnectedConnection();
+            _securedGeneration = null;
+            if (intentionalIdentityDisconnect) {
+              _identityDisconnectPending = false;
+              _identityDisconnectObserved = true;
+              _reconnectTimer?.cancel();
+              _reconnectTimer = null;
+              _status = DeviceStatus.disconnected;
+              _activeDeviceId = null;
+              _errorMessage = _identityDisconnectMessage;
+              notifyListeners();
+              return;
+            }
             _errorMessage = _connectionFailureMessage(name, error);
             _scheduleReconnect(id, name);
           },
         );
+  }
+
+  void _cleanupDisconnectedConnection() {
+    _resetCaptureConnection();
+    unawaited(_captureSubscription?.cancel());
+    _captureSubscription = null;
+    _report = null;
+    _reportNotificationsReady = false;
+    _reportSnapshotReady = false;
+    _refreshingReportSnapshot = false;
+    _sessionReportRevision = null;
+    _revisionBeforeCommand = null;
+    _netdiagBeforeCommand = null;
+    _diagnosticsRequested = false;
+    _diagnosticsInFlight = false;
+    _diagnosticsTimeoutTimer?.cancel();
+    _diagnosticsTimeoutTimer = null;
+    _reportedDiagnosticsReady = null;
+    _fetchingReport = false;
+    _reportRefreshTimer?.cancel();
+    _reportRefreshTimer = null;
+    _snapshotReadInProgress = false;
+    _deferredReportValue = null;
+    unawaited(_reportSubscription?.cancel());
+    _reportSubscription = null;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    _identityDisconnectPending = false;
+    _identityDisconnectObserved = false;
+    _identityDisconnectMessage = null;
+    _securedGeneration = null;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _connectionGeneration++;
+    _activeDeviceId = null;
+    _status = DeviceStatus.disconnected;
+    _report = null;
+    _cleanupDisconnectedConnection();
+    _reportNotificationsReady = false;
+    _reportSnapshotReady = false;
+    await _connectionSubscription?.cancel();
+    _connectionSubscription = null;
+    await _clearSavedDeviceId();
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> setName(String name) {
+    if (!_validTesterName(name)) {
+      _setError(
+        'Name must be 1–31 UTF-8 bytes and contain no control characters.',
+      );
+      return Future.value(false);
+    }
+    return _writeIdentityCommand('set_name $name', clearSavedDevice: false);
+  }
+
+  @override
+  Future<bool> setPin(String pin) {
+    if (!_validTesterPin(pin)) {
+      _setError('PIN must contain exactly six digits (0–9).');
+      return Future.value(false);
+    }
+    return _writeIdentityCommand('set_pin $pin', clearSavedDevice: true);
+  }
+
+  @override
+  Future<bool> setNameAndPin(String name, String pin) {
+    if (!_validTesterName(name)) {
+      _setError(
+        'Name must be 1–31 UTF-8 bytes and contain no control characters.',
+      );
+      return Future.value(false);
+    }
+    if (!_validTesterPin(pin)) {
+      _setError('PIN must contain exactly six digits (0–9).');
+      return Future.value(false);
+    }
+    return _writeIdentityCommand(
+      'set_name_pin $name $pin',
+      clearSavedDevice: true,
+    );
+  }
+
+  bool _validTesterName(String name) {
+    if (name.isEmpty) return false;
+    final encoded = utf8.encode(name);
+    if (encoded.length > 31 || utf8.decode(encoded) != name) return false;
+    return !RegExp(r'\p{Cc}', unicode: true).hasMatch(name);
+  }
+
+  bool _validTesterPin(String pin) => RegExp(r'^[0-9]{6}$').hasMatch(pin);
+
+  Future<bool> _writeIdentityCommand(
+    String command, {
+    required bool clearSavedDevice,
+  }) async {
+    final id = _activeDeviceId;
+    final generation = _connectionGeneration;
+    if (_status != DeviceStatus.connected ||
+        id == null ||
+        _securedGeneration != generation) {
+      _setError(
+        'Connect and authenticate with a tester before changing its identity.',
+      );
+      return false;
+    }
+    final bytes = utf8.encode(command);
+    if (bytes.length > _negotiatedAttMtu - 3) {
+      _setError(
+        'Identity command needs ${bytes.length + 3} ATT MTU bytes; '
+        'negotiated MTU is $_negotiatedAttMtu.',
+      );
+      return false;
+    }
+    _identityDisconnectPending = true;
+    _identityDisconnectObserved = false;
+    _identityDisconnectMessage = clearSavedDevice
+        ? 'Tester identity updated. Reconnect and pair with the new PIN.'
+        : 'Tester name updated. Reconnect and authenticate.';
+    try {
+      await _ble.writeCharacteristicWithResponse(
+        QualifiedCharacteristic(
+          deviceId: id,
+          serviceId: _serviceUuid,
+          characteristicId: _commandUuid,
+        ),
+        value: bytes,
+      );
+      if (generation != _connectionGeneration) return false;
+      if (_identityDisconnectObserved) {
+        if (clearSavedDevice) await _clearSavedDeviceId();
+        _errorMessage = _identityDisconnectMessage;
+        notifyListeners();
+        return true;
+      }
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      if (clearSavedDevice) await _clearSavedDeviceId();
+      _errorMessage = _identityDisconnectMessage;
+      notifyListeners();
+      return true;
+    } catch (error) {
+      if (generation == _connectionGeneration && _identityDisconnectObserved) {
+        _errorMessage = 'Could not confirm identity update; reconnect and check the tester.';
+        notifyListeners();
+        return false;
+      }
+      _identityDisconnectPending = false;
+      _identityDisconnectMessage = null;
+      if (generation == _connectionGeneration) {
+        _setError('Could not update tester identity: $error');
+      }
+      return false;
+    }
+  }
+
+  Future<void> _clearSavedDeviceId() async {
+    _lastDeviceId = null;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.remove(_lastDeviceKey);
+    } catch (error) {
+      _setError('Could not clear the saved tester: $error');
+    }
   }
 
   void _scheduleReconnect(String id, String name) {
@@ -713,6 +897,7 @@ class EtherGallopBleClient extends EtherGallopClient {
           _status != DeviceStatus.connected) {
         return;
       }
+      _securedGeneration = generation;
       final captureStream = service.single.characteristics.where(
         (item) => item.characteristicId == _captureStreamUuid,
       );
@@ -1729,6 +1914,8 @@ class EtherGallopBleClient extends EtherGallopClient {
     final wasDiagnosticsReady = _reportedDiagnosticsReady;
     _reportedDiagnosticsReady = diagnosticsReady;
     _report = report;
+    final fullName = report.data['deviceName'];
+    if (fullName is String && fullName.isNotEmpty) _deviceName = fullName;
     _reportRefreshGeneration++;
     final refreshStartRevision = _scheduledRefreshStartRevision;
     final newerNotificationDuringRefresh =
@@ -1758,6 +1945,7 @@ class EtherGallopBleClient extends EtherGallopClient {
         _activeDeviceId == null ||
         _report?.linkUp != true ||
         _report?.ipv4Configured != true ||
+        _report?.section('netdiag') != null ||
         _diagnosticsInFlight) {
       return;
     }

@@ -122,6 +122,8 @@ class _RouteProbePageState extends State<RouteProbePage> {
                           autocorrect: false,
                           maxLength: 253,
                           onChanged: (_) => setState(() {}),
+                          onTapOutside: (_) =>
+                              FocusManager.instance.primaryFocus?.unfocus(),
                         )
                       : CupertinoTextField(
                           controller: _customHostController,
@@ -133,6 +135,8 @@ class _RouteProbePageState extends State<RouteProbePage> {
                           autocorrect: false,
                           maxLength: 253,
                           onChanged: (_) => setState(() {}),
+                          onTapOutside: (_) =>
+                              FocusManager.instance.primaryFocus?.unfocus(),
                         ),
                 ],
                 if (_destination == _Destination.gateway &&
@@ -483,9 +487,9 @@ class _RouteActionButton extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: ShapeDecoration(
-              color: CupertinoColors.systemBlue
-                  .resolveFrom(context)
-                  .withValues(alpha: enabled ? 1 : 0.45),
+              color: enabled
+                  ? CupertinoColors.systemBlue.resolveFrom(context)
+                  : CupertinoColors.tertiarySystemFill.resolveFrom(context),
               shape: ContinuousRectangleBorder(
                 borderRadius: BorderRadius.circular(18),
               ),

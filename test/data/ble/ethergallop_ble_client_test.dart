@@ -64,6 +64,44 @@ void main() {
   });
 
   test(
+    'scan keeps tester service filter and accepts a renamed tester',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..scanResults = [
+          DiscoveredDevice(
+            id: 'tester',
+            name: 'Bench Tester',
+            serviceData: const {},
+            manufacturerData: Uint8List(0),
+            rssi: -47,
+            serviceUuids: [Uuid.parse(_serviceId)],
+          ),
+        ];
+      final client = EtherGallopBleClient(ble: ble);
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      await client.scan();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(ble.scannedServices, [Uuid.parse(_serviceId)]);
+      expect(client.devices, hasLength(1));
+      expect(client.devices.single.id, 'tester');
+      expect(client.devices.single.name, 'Bench Tester');
+      expect(client.devices.single.rssi, -47);
+
+      await client.connect(client.devices.single);
+      expect(client.devices, isEmpty);
+
+      await client.scan();
+      await Future<void>.delayed(Duration.zero);
+      expect(client.devices.single.name, 'Bench Tester');
+    },
+  );
+
+  test(
     'saved tester reconnect waits for permission and retries on status',
     () async {
       SharedPreferences.setMockInitialValues({
@@ -134,6 +172,40 @@ void main() {
       expect(client.diagnosticsRequested, isTrue);
     },
   );
+
+  test('keeps existing diagnostics on a new tester connection', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform)
+      ..reportJson = jsonEncode({
+        'version': 1,
+        'revision': 12,
+        'data': {
+          'linkUp': true,
+          'ipv4Configured': true,
+          'netdiag': {'pass': 1},
+        },
+      });
+    final client = EtherGallopBleClient(ble: ble);
+    final reportReady = Completer<void>();
+    client.addListener(() {
+      if (client.report != null && !reportReady.isCompleted) {
+        reportReady.complete();
+      }
+    });
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await reportReady.future.timeout(const Duration(seconds: 1));
+
+    expect(client.report?.section('netdiag'), {'pass': 1});
+    expect(ble.commands.where((command) => command == 'netdiag'), isEmpty);
+    expect(client.diagnosticsRequested, isFalse);
+  });
 
   test(
     'newer report notification satisfies an overlapping scheduled read',
@@ -377,6 +449,112 @@ void main() {
   });
 
   test(
+    'tester identity writes only after save and preserves exact values',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform);
+      final client = EtherGallopBleClient(ble: ble);
+      final reportReady = Completer<void>();
+      client.addListener(() {
+        if (client.report != null && !reportReady.isCompleted) {
+          reportReady.complete();
+        }
+      });
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      expect(await client.setName('Bench Tester'), isFalse);
+      expect(await client.setPin('000007'), isFalse);
+      expect(await client.setNameAndPin('Bench Tester', '000007'), isFalse);
+      expect(ble.commands, isEmpty);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await reportReady.future.timeout(const Duration(seconds: 1));
+
+      expect(await client.setName('Bench Tester'), isTrue);
+      expect(await client.setPin('000007'), isTrue);
+      expect(await client.setNameAndPin('Bench Tester', '000007'), isTrue);
+      expect(ble.commands, [
+        'netdiag',
+        'set_name Bench Tester',
+        'set_pin 000007',
+        'set_name_pin Bench Tester 000007',
+      ]);
+    },
+  );
+
+  test('tester identity rejects invalid fields without writing', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform);
+    final client = EtherGallopBleClient(ble: ble);
+    final reportReady = Completer<void>();
+    client.addListener(() {
+      if (client.report != null && !reportReady.isCompleted) {
+        reportReady.complete();
+      }
+    });
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await reportReady.future.timeout(const Duration(seconds: 1));
+
+    expect(await client.setName(''), isFalse);
+    expect(await client.setName(List.filled(32, 'x').join()), isFalse);
+    expect(await client.setPin('12345'), isFalse);
+    expect(await client.setPin('12345x'), isFalse);
+    expect(await client.setNameAndPin('Bench Tester', '12345x'), isFalse);
+    expect(ble.commands, ['netdiag']);
+    expect(client.errorMessage, isNotNull);
+  });
+
+  test(
+    'intentional disconnect clears pairing and does not auto reconnect',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final statuses = StreamController<BleStatus>.broadcast();
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..statusUpdates = statuses.stream;
+      final client = EtherGallopBleClient(ble: ble);
+      final reportReady = Completer<void>();
+      client.addListener(() {
+        if (client.report != null && !reportReady.isCompleted) {
+          reportReady.complete();
+        }
+      });
+      addTearDown(client.dispose);
+      addTearDown(statuses.close);
+      addTearDown(platform.close);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await reportReady.future.timeout(const Duration(seconds: 1));
+      expect(ble.connectCalls, 1);
+
+      await client.disconnect();
+      statuses.add(BleStatus.ready);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(client.status, DeviceStatus.disconnected);
+      expect(ble.connectCalls, 1);
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getString('last_ethergallop_device_id'), isNull);
+    },
+  );
+
+  test(
     'connectivity commands fail while disconnected without writing',
     () async {
       final platform = _FakeReactiveBlePlatform();
@@ -592,6 +770,8 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   final _FakeReactiveBlePlatform platform;
   final List<List<int>> requests = [];
   final List<String> commands = [];
+  final List<Uuid> scannedServices = [];
+  List<DiscoveredDevice> scanResults = [];
   final List<bool> notificationsEnabledAtRead = [];
   var readCount = 0;
   int scanCalls = 0;
@@ -627,7 +807,10 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
     bool requireLocationServicesEnabled = true,
   }) {
     scanCalls++;
-    return const Stream.empty();
+    scannedServices
+      ..clear()
+      ..addAll(withServices);
+    return Stream.fromIterable(scanResults);
   }
 
   @override
