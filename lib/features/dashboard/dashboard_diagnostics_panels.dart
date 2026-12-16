@@ -12,6 +12,7 @@ class DiagnosticsPanel extends StatelessWidget {
   const DiagnosticsPanel({
     required this.client,
     required this.report,
+    required this.lastDiagnosticsReport,
     required this.expanded,
     required this.onToggle,
   });
@@ -22,6 +23,9 @@ class DiagnosticsPanel extends StatelessWidget {
   /// Latest tester report, if one is ready.
   final EtherGallopReport? report;
 
+  /// Completed IPv4 results shown until a new pass or Ethernet link replaces them.
+  final EtherGallopReport? lastDiagnosticsReport;
+
   /// True when the detail section is open.
   final bool expanded;
 
@@ -30,7 +34,19 @@ class DiagnosticsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final diagnostics = report?.section('netdiag');
+    final family = report?.version == 2 ? report?.ipv4Diagnostics : null;
+    final state = family?['state'];
+    final connected = client.status == DeviceStatus.connected;
+    final busy =
+        connected &&
+        report?.linkUp == true &&
+        (state == 'pending' || client.diagnosticsRequested);
+    final diagnostics = lastDiagnosticsReport?.ipv4Diagnostics;
+    final emptyDetail = DashboardEmptyDetail(
+      text: state == 'notApplicable'
+          ? 'IPv4 diagnostics unavailable.'
+          : 'No diagnostics report yet.',
+    );
     return DashboardPanel(
       title: 'IP diagnostics',
       symbol: 'gauge.open.with.lines.needle.67percent.and.arrowtriangle',
@@ -38,20 +54,16 @@ class DiagnosticsPanel extends StatelessWidget {
       onToggle: onToggle,
       summary: Column(
         children: [
-          if (diagnostics == null)
-            const DashboardEmptyDetail(text: 'No diagnostics report yet.')
-          else ...[
-            _PingSummaryRow(
-              label: 'Gateway ping',
-              ping: diagnostics['pingGateway'],
-            ),
-            _PingSummaryRow(
-              label: '1.1.1.1 ping',
-              ping: diagnostics['ping1111'],
-            ),
-            _TcpSummary(result: diagnostics['tcpGoogle80']),
-            _StunSummary(result: diagnostics['stun']),
-          ],
+          _PingSummaryRow(
+            label: 'Gateway ping',
+            ping: diagnostics?['pingGateway'],
+          ),
+          _PingSummaryRow(
+            label: '1.1.1.1 ping',
+            ping: diagnostics?['ping1111'],
+          ),
+          _TcpSummary(result: diagnostics?['tcpGoogle80']),
+          _StunSummary(result: diagnostics?['stun']),
         ],
       ),
       footer: Column(
@@ -62,27 +74,29 @@ class DiagnosticsPanel extends StatelessWidget {
               child: DashboardActionButton(
                 filled: true,
                 onPressed:
-                    client.status == DeviceStatus.connected &&
-                        report?.linkUp == true &&
-                        !client.diagnosticsRequested
+                    connected && report?.canRunDiagnostics == true && !busy
                     ? () => unawaited(client.runDiagnostics())
                     : null,
-                child: client.diagnosticsRequested
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          dashboardProgressIndicator(context, radius: 8),
-                          SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'Run diagnostics',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      )
-                    : const Text('Run diagnostics'),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (busy) ...[
+                      Semantics(
+                        label: 'Diagnostics in progress',
+                        liveRegion: true,
+                        child: dashboardProgressIndicator(context, radius: 8),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    const Flexible(
+                      child: Text(
+                        'Run diagnostics',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -92,13 +106,16 @@ class DiagnosticsPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (diagnostics == null) ...[
-            const DashboardEmptyDetail(text: 'No diagnostics report yet.'),
+            emptyDetail,
           ] else ...[
             DashboardDataRow(
               label: 'Captive portal',
               value: _captivePortal(diagnostics['captivePortal']),
             ),
-            _ExternalIpRow(result: diagnostics['externalIp']),
+            _ExternalIpRow(
+              result: diagnostics['externalIp'],
+              version2: lastDiagnosticsReport?.version == 2,
+            ),
             _PmtudRow(result: diagnostics['pmtud']),
             const _DetailSectionTitle(title: 'Gateway ping'),
             _PingRow(label: 'Results', ping: diagnostics['pingGateway']),
@@ -112,7 +129,9 @@ class DiagnosticsPanel extends StatelessWidget {
             const _DetailSectionTitle(title: 'Pass'),
             DashboardDataRow(
               label: 'Uptime at pass',
-              value: dashboardDuration(diagnostics['uptimeS']),
+              value: dashboardDuration(
+                lastDiagnosticsReport?.diagnosticsUptimeS,
+              ),
             ),
           ],
         ],
@@ -336,7 +355,7 @@ class _TcpSummary extends StatelessWidget {
           const SizedBox(width: 12),
           Text(
             !ran
-                ? 'Not run'
+                ? '—'
                 : ok
                 ? 'Success'
                 : 'Failed',
@@ -519,8 +538,8 @@ class _PingSummaryRow extends StatelessWidget {
     final received = ran ? _packetCount(ping['received']) : 0;
     final sent = ran ? _packetCount(ping['sent']) : 0;
     final status = !ran
-        ? 'Not run'
-        : ran && received == 0
+        ? '—'
+        : received == 0
         ? 'Failed'
         : '$received/$sent';
     final color = ran && received == 0
@@ -623,7 +642,7 @@ class _StunSummary extends StatelessWidget {
             )
           else
             Text(
-              'Not run',
+              '—',
               style: dashboardBodyTextStyle(context)
                   .copyWith(color: dashboardMutedColor(context)),
             ),
@@ -653,14 +672,24 @@ class _DetailSectionTitle extends StatelessWidget {
 }
 
 class _ExternalIpRow extends StatelessWidget {
-  const _ExternalIpRow({required this.result});
+  const _ExternalIpRow({required this.result, required this.version2});
 
   final dynamic result;
+  final bool version2;
 
   @override
   Widget build(BuildContext context) {
     if (result is! Map<String, dynamic> || result['ran'] != true) {
       return const DashboardDataRow(label: 'External IP', value: 'Not run');
+    }
+    if (version2) {
+      final address = dashboardText(result['address']);
+      return DashboardDataRow(
+        label: 'External IP',
+        value: result['ok'] == true && address != '—'
+            ? 'IPv4 $address'
+            : 'Unavailable',
+      );
     }
     final addresses = <String>[
       if (result['ipv4Ok'] == true && dashboardText(result['ipv4']) != '—')
@@ -685,10 +714,11 @@ class _PmtudRow extends StatelessWidget {
     if (result is! Map<String, dynamic> || result['ran'] != true) {
       return const DashboardDataRow(label: 'Path MTU', value: 'Not run');
     }
+    final pmtu = result['pmtu'];
     return DashboardDataRow(
       label: 'Path MTU',
-      value: result['ok'] == true
-          ? '${result['pmtu']} bytes'
+      value: result['ok'] == true && pmtu is num && pmtu > 0
+          ? '$pmtu bytes'
           : dashboardText(result['error']),
     );
   }

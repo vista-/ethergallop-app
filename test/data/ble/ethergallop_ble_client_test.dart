@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -23,6 +24,7 @@ const _otaServiceId = OtaProtocol.serviceId;
 const _otaControlId = OtaProtocol.controlId;
 const _otaDataId = OtaProtocol.dataId;
 const _otaStatusId = OtaProtocol.statusId;
+final _otaCompressedDataUuid = Uuid.parse(OtaProtocol.compressedDataId);
 const _reportJson =
     '{"version":1,"revision":12,"data":{"linkUp":true,"ipv4Configured":true}}';
 
@@ -82,12 +84,77 @@ void main() {
           .timeout(const Duration(seconds: 20));
 
       expect(ble.otaControls.map((value) => value.first), [1, 2, 3]);
+      expect(ble.otaCompressedWrites, isEmpty);
       expect(ble.otaDataWrites, hasLength(1));
       expect(ble.otaDataWrites.single, [0, 0, 0, 0, ...image]);
       expect(ble.otaDigestMatched, isTrue);
       expect(client.report?.data['firmwareVersion'], 'v0.0.0-new0002');
       expect(client.otaMessage, contains('confirmed'));
       expect(client.otaProgress, 1);
+    },
+  );
+
+  test(
+    'OTA polls Status and checks the flashed digest before activation',
+    () async {
+      final platform = _FakeReactiveBlePlatform()
+        ..otaCharacteristicsPresent = true;
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..statusUpdates = Stream<BleStatus>.value(BleStatus.ready)
+        ..corruptOtaFlashedDigest = true
+        ..reportJson = jsonEncode({
+          'version': 1,
+          'revision': 12,
+          'data': {
+            'linkUp': true,
+            'ipv4Configured': true,
+            'boardVersion': 'dev-WS-S3-ETH',
+            'firmwareVersion': 'v0.0.0-old0001',
+          },
+        });
+      final client = EtherGallopBleClient(
+        ble: ble,
+        permissionGate: _FakeBlePermissionGate()..granted = true,
+      );
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+      final temp = await Directory.systemTemp.createTemp(
+        'ethergallop-ota-poll-',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      final firmware = File('${temp.path}/test.bin')
+        ..writeAsBytesSync([1, 2, 3]);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await _waitForReportRevision(client, 12);
+
+      await expectLater(
+        client.startFirmwareUpdate(firmware.path),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            'Flashed SHA-256 does not match the firmware file.',
+          ),
+        ),
+      );
+      expect(ble.otaControls.map((value) => value.first), [
+        OtaProtocol.start,
+        OtaProtocol.end,
+      ]);
+
+      ble.corruptOtaFlashedDigest = false;
+      await client
+          .startFirmwareUpdate(firmware.path)
+          .timeout(const Duration(seconds: 20));
+
+      expect(ble.otaControls.last, [OtaProtocol.activate]);
+      expect(client.otaMessage, 'Firmware update confirmed: v0.0.0-new0002.');
+      expect(platform.otaNotificationsEnabled, isFalse);
     },
   );
 
@@ -247,6 +314,146 @@ void main() {
     expect(client.otaMessage, contains('confirmed'));
   });
 
+  test(
+    'OTA batches writes and retries a rejected chunk after polling',
+    () async {
+      final platform = _FakeReactiveBlePlatform()
+        ..otaCharacteristicsPresent = true;
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..statusUpdates = Stream<BleStatus>.value(BleStatus.ready)
+        ..commitOtaOnRead = true
+        ..rejectOtaOffsetOnce = 1020
+        ..reportJson = jsonEncode({
+          'version': 1,
+          'revision': 12,
+          'data': {
+            'linkUp': true,
+            'ipv4Configured': true,
+            'boardVersion': 'dev-WS-S3-ETH',
+            'firmwareVersion': 'v0.0.0-old0001',
+          },
+        });
+      final client = EtherGallopBleClient(
+        ble: ble,
+        permissionGate: _FakeBlePermissionGate()..granted = true,
+      );
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+      final temp = await Directory.systemTemp.createTemp(
+        'ethergallop-ota-batch-',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      const imageSize = 510 * 9 + 1;
+      final firmware = File('${temp.path}/test.bin')
+        ..writeAsBytesSync(
+          List<int>.generate(imageSize, (index) => index & 0xff),
+        );
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await _waitForReportRevision(client, 12);
+      await client
+          .startFirmwareUpdate(firmware.path)
+          .timeout(const Duration(seconds: 20));
+
+      expect(ble.rejectOtaOffsetOnce, isNull);
+      expect(ble.otaCommitOffsets, [1020, 3060, imageSize]);
+      expect(ble.otaDigestMatched, isTrue);
+      expect(platform.otaNotificationsEnabled, isFalse);
+      expect(client.otaMessage, 'Firmware update confirmed: v0.0.0-new0002.');
+    },
+  );
+
+  for (final scenario in [
+    'successful update',
+    'dropped command',
+    'mid-block disconnect',
+  ]) {
+    test('compressed OTA handles $scenario', () async {
+      final platform = _FakeReactiveBlePlatform()
+        ..otaCharacteristicsPresent = true
+        ..compressedOtaPresent = true;
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..statusUpdates = Stream<BleStatus>.value(BleStatus.ready)
+        ..mtuResult = scenario == 'successful update'
+            ? (Platform.isIOS || Platform.isMacOS ? 182 : 185)
+            : null
+        ..dropCompressedCommand = scenario == 'dropped command'
+        ..disconnectMidOtaBlock = scenario == 'mid-block disconnect'
+        ..reportJson = jsonEncode({
+          'version': 1,
+          'revision': 12,
+          'data': {
+            'linkUp': true,
+            'ipv4Configured': true,
+            'boardVersion': 'dev-WS-S3-ETH',
+            'firmwareVersion': 'v0.0.0-old0001',
+          },
+        });
+      platform.onDisconnect = ble.disconnect;
+      final client = EtherGallopBleClient(
+        ble: ble,
+        permissionGate: _FakeBlePermissionGate()..granted = true,
+      );
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+      final temp = await Directory.systemTemp.createTemp(
+        'ethergallop-ota-compressed-',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      final random = Random(42);
+      final image = List<int>.generate(32769, (_) => random.nextInt(256));
+      final firmware = File('${temp.path}/test.bin')..writeAsBytesSync(image);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await _waitForReportRevision(client, 12);
+      await client
+          .startFirmwareUpdate(firmware.path)
+          .timeout(const Duration(seconds: 25));
+
+      final initialStart = ble.otaControls.first;
+      expect(initialStart[0], OtaProtocol.compressedStart);
+      expect(initialStart.sublist(6, 38), sha256.convert(image).bytes);
+      expect(ble.otaDataWrites, isEmpty);
+      expect(ble.otaDigestMatched, isTrue);
+      expect(
+        ble.longestCompressedValue,
+        scenario == 'successful update' ? 182 : 495,
+      );
+      expect(ble.otaControls.map((value) => value.first), [
+        OtaProtocol.compressedStart,
+        if (scenario != 'successful update') OtaProtocol.compressedStart,
+        OtaProtocol.end,
+        OtaProtocol.activate,
+      ]);
+      if (scenario != 'successful update') {
+        expect(ble.otaControls[1], initialStart);
+        final checkpoint = ble.otaResumeCheckpoints.single;
+        if (scenario == 'mid-block disconnect') {
+          expect(checkpoint, greaterThan(0));
+          expect(ble.otaDiscardedBytes, greaterThan(0));
+        }
+        expect(
+          ble.otaCompressedWrites.where((write) => write.$1 == 2).first.$2,
+          checkpoint,
+        );
+      }
+      expect(
+        platform.requestedOtaDisconnects,
+        scenario == 'dropped command' ? 1 : 0,
+      );
+      expect(platform.otaNotificationsEnabled, isFalse);
+      expect(client.otaMessage, 'Firmware update confirmed: v0.0.0-new0002.');
+    });
+  }
+
   test('permission denial prevents scan and direct connection', () async {
     final platform = _FakeReactiveBlePlatform();
     ReactiveBlePlatform.instance = platform;
@@ -386,6 +593,59 @@ void main() {
       expect(client.diagnosticsRequested, isTrue);
     },
   );
+
+  for (final directReadAt in [null, 2, 3]) {
+    test('receives v2 Report with direct read at $directReadAt', () async {
+      const firstRevision = 0x7b;
+      const finalRevision = 0x17b;
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final data = {
+        'connection': {
+          'linkUp': true,
+          'ipv4': {'configured': true, 'dhcp': null},
+          'ipv6': {'configured': true, 'address': '2001:db8::2'},
+        },
+        'netdiag': directReadAt == 2
+            ? null
+            : {
+                'uptimeS': 123,
+                'ipv4': {'state': 'complete'},
+                'ipv6': {'state': 'pending'},
+              },
+      };
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..firstReportRevision = firstRevision
+        ..directReportReadAt = directReadAt
+        ..reportChunkCapacity = 8
+        ..reportJson = jsonEncode({
+          'version': 2,
+          'revision': finalRevision,
+          'data': data,
+        });
+      final client = EtherGallopBleClient(ble: ble);
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await _waitForReportRevision(client, finalRevision);
+
+      expect(client.report?.data, data);
+      expect(client.reportRefreshGeneration, 1);
+      expect(client.errorMessage, isNull);
+      expect(ble.commands, isNot(contains('netdiag')));
+      final byteLength = utf8.encode(ble.reportJson).length;
+      expect(ble.requests, [
+        if (directReadAt != 2) ReportProtocol.chunkRequest(firstRevision, 0),
+        if (directReadAt == null)
+          for (var index = 0; index * 8 < byteLength; index++)
+            ReportProtocol.chunkRequest(finalRevision, index),
+      ]);
+    });
+  }
 
   test('keeps existing diagnostics on a new tester connection', () async {
     final platform = _FakeReactiveBlePlatform();
@@ -576,6 +836,205 @@ void main() {
     await _waitForReportRevision(client, 13);
     expect(ble.commands.where((command) => command == 'netdiag'), hasLength(1));
   });
+
+  test('tracks each v2 diagnostic family until its result changes', () async {
+    final platform = _FakeReactiveBlePlatform();
+    ReactiveBlePlatform.instance = platform;
+    final ble = _FakeFlutterReactiveBle(platform)
+      ..reportJson = jsonEncode({
+        'version': 2,
+        'revision': 12,
+        'data': {
+          'connection': {
+            'linkUp': true,
+            'ipv4': {'configured': true},
+            'ipv6': {'configured': true},
+          },
+          'netdiag': {
+            'uptimeS': 10,
+            'ipv4': {
+              'state': 'complete',
+              'pingGateway': {'ok': true},
+            },
+            'ipv6': {'state': 'pending'},
+          },
+        },
+      });
+    final client = EtherGallopBleClient(ble: ble);
+    addTearDown(client.dispose);
+    addTearDown(platform.close);
+
+    await client.initialize();
+    await client.connect(
+      const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+    );
+    await _waitForReportRevision(client, 12);
+    expect(ble.commands.where((command) => command == 'netdiag'), isEmpty);
+
+    await client.runDiagnostics();
+    expect(client.diagnosticsRequested, isTrue);
+    ble.publishReport(13, {
+      'connection': {
+        'linkUp': true,
+        'ipv4': {'configured': true},
+        'ipv6': {'configured': true},
+      },
+      'netdiag': {
+        'uptimeS': 11,
+        'ipv4': {
+          'state': 'complete',
+          'pingGateway': {'ok': true},
+        },
+        'ipv6': {'state': 'pending'},
+      },
+    }, version: 2);
+    await _waitForReportRevision(client, 13);
+    expect(client.diagnosticsRequested, isTrue);
+
+    ble.publishReport(14, {
+      'connection': {
+        'linkUp': true,
+        'ipv4': {'configured': true},
+        'ipv6': {'configured': true},
+      },
+      'netdiag': {
+        'uptimeS': 12,
+        'ipv4': {
+          'state': 'complete',
+          'pingGateway': {'ok': true},
+        },
+        'ipv6': {
+          'state': 'complete',
+          'ping1111': {'ok': true},
+        },
+      },
+      'unrelated': 'updated',
+    }, version: 2);
+    await _waitForReportRevision(client, 14);
+    expect(client.diagnosticsRequested, isTrue);
+
+    final completedV6 = client.report?.ipv6Diagnostics;
+    final ipv4Rerun = {
+      'connection': client.report?.section('connection'),
+      'netdiag': {
+        'uptimeS': 13,
+        'ipv4': {'state': 'pending'},
+        'ipv6': completedV6,
+      },
+    };
+    ble.publishReport(15, ipv4Rerun, version: 2);
+    await _waitForReportRevision(client, 15);
+    expect(client.report?.ipv6Diagnostics, completedV6);
+    expect(client.diagnosticsRequested, isTrue);
+
+    ble.publishReport(16, {
+      ...ipv4Rerun,
+      'netdiag': {
+        'uptimeS': 13,
+        'ipv4': {
+          'state': 'complete',
+          'pingGateway': {'ok': true},
+        },
+        'ipv6': completedV6,
+      },
+    }, version: 2);
+    await _waitForReportRevision(client, 16);
+    expect(client.diagnosticsRequested, isFalse);
+  });
+
+  test(
+    'settles IPv6-only commands on changed results, timeout, and link loss',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..reportJson = jsonEncode({
+          'version': 2,
+          'revision': 12,
+          'data': {
+            'connection': {
+              'linkUp': true,
+              'ipv4': {'configured': false},
+              'ipv6': {'configured': true},
+            },
+            'netdiag': {
+              'uptimeS': 10,
+              'ipv4': {'state': 'notApplicable'},
+              'ipv6': {
+                'state': 'complete',
+                'ping1111': {'ok': false},
+              },
+            },
+          },
+        });
+      final client = EtherGallopBleClient(ble: ble);
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await _waitForReportRevision(client, 12);
+      expect(ble.commands.where((command) => command == 'netdiag'), isEmpty);
+      await client.runDiagnostics();
+      expect(client.diagnosticsRequested, isTrue);
+
+      ble.publishReport(13, {
+        'connection': {
+          'linkUp': true,
+          'ipv4': {'configured': false},
+          'ipv6': {'configured': true},
+        },
+        'netdiag': {
+          'uptimeS': 11,
+          'ipv4': {'state': 'notApplicable'},
+          'ipv6': {
+            'state': 'complete',
+            'ping1111': {'ok': true},
+          },
+        },
+      }, version: 2);
+      await _waitForReportRevision(client, 13);
+      expect(client.diagnosticsRequested, isFalse);
+
+      late void Function() expireDiagnostics;
+      await runZoned(
+        client.runDiagnostics,
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            if (duration == const Duration(seconds: 60)) {
+              expireDiagnostics = callback;
+            }
+            return parent.createTimer(zone, duration, callback);
+          },
+        ),
+      );
+      ble.publishReport(14, {
+        ...client.report!.data,
+        'netdiag': {...client.report!.section('netdiag')!, 'uptimeS': 12},
+      }, version: 2);
+      await _waitForReportRevision(client, 14);
+      expect(client.diagnosticsRequested, isTrue);
+      expireDiagnostics();
+      expect(client.diagnosticsRequested, isFalse);
+
+      await client.runDiagnostics();
+      expect(client.diagnosticsRequested, isTrue);
+      ble.publishReport(15, {
+        'connection': {
+          'linkUp': false,
+          'ipv4': {'configured': false, 'dhcp': null},
+          'ipv6': {'configured': false},
+        },
+        'netdiag': null,
+        'lldp': null,
+      }, version: 2);
+      await _waitForReportRevision(client, 15);
+      expect(client.diagnosticsRequested, isFalse);
+      expect(client.report?.section('netdiag'), isNull);
+    },
+  );
 
   test('keeps diagnostics compatible when optional capture characteristics are absent', () async {
     final platform = _FakeReactiveBlePlatform()
@@ -905,8 +1364,18 @@ class _FakeReactiveBlePlatform extends ReactiveBlePlatform {
   final Completer<void> notificationAttempted = Completer<void>();
   bool notificationsEnabled = false;
   bool captureNotificationsEnabled = false;
+  bool otaNotificationsEnabled = false;
   bool captureCharacteristicsPresent = true;
   bool otaCharacteristicsPresent = false;
+  bool compressedOtaPresent = false;
+  void Function()? onDisconnect;
+  int requestedOtaDisconnects = 0;
+
+  @override
+  Future<void> disconnectDevice(String deviceId) async {
+    requestedOtaDisconnects++;
+    onDisconnect!();
+  }
 
   @override
   Stream<CharacteristicValue> get charValueUpdateStream =>
@@ -928,7 +1397,7 @@ class _FakeReactiveBlePlatform extends ReactiveBlePlatform {
         captureNotificationsEnabled = true;
       }
       if (characteristic.characteristicId == Uuid.parse(_otaStatusId)) {
-        notificationsEnabled = true;
+        otaNotificationsEnabled = true;
       }
       controller.add(null);
       controller.close();
@@ -962,6 +1431,7 @@ class _FakeReactiveBlePlatform extends ReactiveBlePlatform {
   }
 
   void emitOta(List<int> bytes) {
+    if (!otaNotificationsEnabled) return;
     _characteristicValues.add(
       CharacteristicValue(
         characteristic: _otaStatusInstance,
@@ -1005,13 +1475,30 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   List<DiscoveredDevice> scanResults = [];
   final List<bool> notificationsEnabledAtRead = [];
   var readCount = 0;
+  int firstReportRevision = 11;
+  int? directReportReadAt;
+  int? reportChunkCapacity;
   int scanCalls = 0;
   int connectCalls = 0;
   int? requestedMtu;
+  int? mtuResult;
   int captureStatusReads = 0;
   final List<List<int>> otaControls = [];
   final List<List<int>> otaDataWrites = [];
+  final List<(int, int)> otaCompressedWrites = [];
+  int longestCompressedValue = 0;
+  final List<int> otaResumeCheckpoints = [];
+  int otaDiscardedBytes = 0;
+  bool dropCompressedCommand = false;
+  bool disconnectMidOtaBlock = false;
+  final List<int> _otaCompressedImage = [];
+  int _otaCheckpoint = 0;
+  int _otaEncodedSize = 0;
+  int _otaCommandsSinceCursor = 0;
+  final List<int> otaCommitOffsets = [];
   final Completer<void> otaDataStarted = Completer<void>();
+  bool commitOtaOnRead = false;
+  int? rejectOtaOffsetOnce;
   bool disconnectAfterOtaData = false;
   int _otaState = 0;
   int _otaError = 0;
@@ -1021,6 +1508,7 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   List<int> _otaDeclaredDigest = List<int>.filled(32, 0);
   bool _otaBootConfirmed = true;
   bool otaDigestMatched = false;
+  bool corruptOtaFlashedDigest = false;
   bool _otaActivationRequested = false;
   bool removeOtaAfterActivation = false;
   bool keepOldVersionAfterActivation = false;
@@ -1032,13 +1520,19 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   Completer<void>? captureStatusGate;
   bool failCaptureStop = false;
   String reportJson = _reportJson;
+  int get _reportRevision =>
+      (jsonDecode(reportJson) as Map<String, dynamic>)['revision'] as int;
   StreamController<ConnectionStateUpdate>? _connectionController;
   Stream<BleStatus>? statusUpdates;
 
-  void publishReport(int revision, Map<String, Object?> data) {
+  void publishReport(
+    int revision,
+    Map<String, Object?> data, {
+    int version = 1,
+  }) {
     platform.emit(
       utf8.encode(
-        jsonEncode({'version': 1, 'revision': revision, 'data': data}),
+        jsonEncode({'version': version, 'revision': revision, 'data': data}),
       ),
     );
   }
@@ -1158,6 +1652,7 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
           Uuid.parse(_otaControlId),
           Uuid.parse(_otaDataId),
           Uuid.parse(_otaStatusId),
+          if (platform.compressedOtaPresent) _otaCompressedDataUuid,
         ],
         characteristics: [
           DiscoveredCharacteristic(
@@ -1190,6 +1685,17 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
             isNotifiable: true,
             isIndicatable: false,
           ),
+          if (platform.compressedOtaPresent)
+            DiscoveredCharacteristic(
+              characteristicId: _otaCompressedDataUuid,
+              characteristicInstanceId: 'ota-compressed-data-instance',
+              serviceId: Uuid.parse(_otaServiceId),
+              isReadable: true,
+              isWritableWithResponse: false,
+              isWritableWithoutResponse: true,
+              isNotifiable: false,
+              isIndicatable: false,
+            ),
         ],
       ),
   ];
@@ -1197,13 +1703,21 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   @override
   Future<int> requestMtu({required String deviceId, required int mtu}) async {
     requestedMtu = mtu;
-    return mtu;
+    return mtuResult ?? mtu;
   }
 
   @override
   Future<List<int>> readCharacteristic(
     QualifiedCharacteristic characteristic,
   ) async {
+    if (characteristic.characteristicId == _otaCompressedDataUuid) {
+      _otaCommandsSinceCursor = 0;
+      final bytes = Uint8List(8);
+      ByteData.sublistView(bytes)
+        ..setUint32(0, _otaCompressedImage.length, Endian.little)
+        ..setUint32(4, _otaCheckpoint, Endian.little);
+      return bytes;
+    }
     if (characteristic.characteristicId == Uuid.parse(_captureStatusId)) {
       captureStatusReads++;
       if (captureActive && captureStatusGate != null) {
@@ -1213,7 +1727,13 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
       return shortCaptureStatus ? data.sublist(0, 22) : data;
     }
     if (characteristic.characteristicId == Uuid.parse(_otaStatusId)) {
-      return _otaStatusBytes();
+      if (commitOtaOnRead && _otaCommitted < _otaImage.length) {
+        _otaCommitted = _otaImage.length;
+        otaCommitOffsets.add(_otaCommitted);
+      }
+      final bytes = _otaStatusBytes();
+      if (_otaState == 3 && corruptOtaFlashedDigest) bytes[10] ^= 0xff;
+      return bytes;
     }
     readCount++;
     notificationsEnabledAtRead.add(platform.notificationsEnabled);
@@ -1223,10 +1743,14 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
       }
       return scheduledReadGate!.future;
     }
-    final reportRevision = _otaActivationRequested
-        ? (jsonDecode(reportJson) as Map<String, dynamic>)['revision'] as int
-        : 12;
-    return _descriptor(readCount < 3 ? 11 : reportRevision, reportJson);
+    final bytes = utf8.encode(reportJson);
+    if (readCount == directReportReadAt) return bytes;
+    final capacity = reportChunkCapacity ?? bytes.length;
+    return _descriptor(
+      readCount < 3 ? firstReportRevision : _reportRevision,
+      bytes.length,
+      (bytes.length + capacity - 1) ~/ capacity,
+    );
   }
 
   @override
@@ -1237,25 +1761,41 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
     expect(platform.notificationsEnabled, isTrue);
     if (characteristic.characteristicId == Uuid.parse(_otaControlId)) {
       otaControls.add(List<int>.from(value));
-      if (value.first == OtaProtocol.start) {
+      if (value.first == OtaProtocol.start ||
+          value.first == OtaProtocol.compressedStart) {
         final data = ByteData.sublistView(Uint8List.fromList(value));
         final size = data.getUint32(2, Endian.little);
         final digest = value.sublist(6, 38);
+        final encodedSize = value.first == OtaProtocol.compressedStart
+            ? data.getUint32(38, Endian.little)
+            : 0;
         final resume =
             _otaState == 1 &&
-            _otaCommitted > 0 &&
+            (_otaCommitted > 0 || encodedSize != 0) &&
             _otaTotal == size &&
+            _otaEncodedSize == encodedSize &&
             _otaDeclaredDigest.toString() == digest.toString();
         _otaTotal = size;
+        _otaEncodedSize = encodedSize;
         _otaDeclaredDigest = digest;
         _otaError = 0;
         _otaState = 1;
         if (!resume) {
           _otaCommitted = 0;
           _otaImage.clear();
+          _otaCompressedImage.clear();
+          _otaCheckpoint = 0;
+        } else if (encodedSize != 0) {
+          otaDiscardedBytes += _otaCompressedImage.length - _otaCheckpoint;
+          _otaCompressedImage.removeRange(
+            _otaCheckpoint,
+            _otaCompressedImage.length,
+          );
+          otaResumeCheckpoints.add(_otaCheckpoint);
         }
         platform.emitOta(_otaStatusBytes(notification: true));
       } else if (value.first == OtaProtocol.end) {
+        if (_otaEncodedSize != 0) expect(_otaCheckpoint, _otaEncodedSize);
         otaDigestMatched =
             _otaCommitted == _otaTotal &&
             sha256.convert(_otaImage).bytes.toString() ==
@@ -1290,10 +1830,18 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
       return;
     }
     if (characteristic.characteristicId == Uuid.parse(_otaDataId)) {
-      otaDataWrites.add(List<int>.from(value));
       final data = ByteData.sublistView(Uint8List.fromList(value));
-      _otaCommitted = data.getUint32(0, Endian.little) + value.length - 4;
+      final offset = data.getUint32(0, Endian.little);
+      if (offset == rejectOtaOffsetOnce) {
+        rejectOtaOffsetOnce = null;
+        throw StateError('OTA queue has insufficient resources.');
+      }
+      if (offset != _otaImage.length) {
+        throw StateError('Unexpected OTA data offset: $offset.');
+      }
+      otaDataWrites.add(List<int>.from(value));
       _otaImage.addAll(value.skip(4));
+      if (!commitOtaOnRead) _otaCommitted = _otaImage.length;
       if (!otaDataStarted.isCompleted) otaDataStarted.complete();
       platform.emitOta(_otaStatusBytes(notification: true));
       if (disconnectAfterOtaData) {
@@ -1318,21 +1866,62 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
     requests.add(value);
     final request = ByteData.sublistView(Uint8List.fromList(value));
     final revision = request.getUint32(0, Endian.little);
-    final reportRevision = _otaActivationRequested
-        ? (jsonDecode(reportJson) as Map<String, dynamic>)['revision'] as int
-        : 12;
-    if (revision == 11) {
-      platform.emit(_frame(reportRevision, 0, 0, 0, const []));
+    final index = request.getUint16(4, Endian.little);
+    final bytes = utf8.encode(reportJson);
+    if (revision != _reportRevision) {
+      platform.emit(_frame(_reportRevision, index, 0, bytes.length, const []));
     } else {
+      final capacity = reportChunkCapacity ?? bytes.length;
+      final offset = index * capacity;
       platform.emit(
         _frame(
           revision,
-          0,
-          1,
-          utf8.encode(reportJson).length,
-          utf8.encode(reportJson),
+          index,
+          (bytes.length + capacity - 1) ~/ capacity,
+          bytes.length,
+          bytes.skip(offset).take(capacity).toList(),
         ),
       );
+    }
+  }
+
+  @override
+  Future<void> writeCharacteristicWithoutResponse(
+    QualifiedCharacteristic characteristic, {
+    required List<int> value,
+  }) async {
+    expect(characteristic.characteristicId, _otaCompressedDataUuid);
+    expect(value.length, inInclusiveRange(5, 495));
+    longestCompressedValue = max(longestCompressedValue, value.length);
+    expect(++_otaCommandsSinceCursor, lessThanOrEqualTo(6));
+    final offset = ByteData.sublistView(Uint8List.fromList(value))
+        .getUint32(0, Endian.little);
+    otaCompressedWrites.add((connectCalls, offset));
+    if (dropCompressedCommand && offset > 0) {
+      dropCompressedCommand = false;
+      return;
+    }
+    if (offset != _otaCompressedImage.length) return;
+    _otaCompressedImage.addAll(value.skip(4));
+    while (_otaCheckpoint + 2 <= _otaCompressedImage.length) {
+      final length =
+          _otaCompressedImage[_otaCheckpoint] |
+          (_otaCompressedImage[_otaCheckpoint + 1] << 8);
+      final end = _otaCheckpoint + 2 + length;
+      if (end > _otaCompressedImage.length) break;
+      _otaImage.addAll(
+        ZLibDecoder().convert(
+          _otaCompressedImage.sublist(_otaCheckpoint + 2, end),
+        ),
+      );
+      _otaCheckpoint = end;
+      _otaCommitted = _otaImage.length;
+    }
+    if (disconnectMidOtaBlock &&
+        _otaCheckpoint > 0 &&
+        _otaCheckpoint < _otaCompressedImage.length) {
+      disconnectMidOtaBlock = false;
+      scheduleMicrotask(disconnect);
     }
   }
 
@@ -1448,13 +2037,13 @@ List<int> _captureRecordFragment({
   return bytes;
 }
 
-List<int> _descriptor(int revision, String reportJson) {
+List<int> _descriptor(int revision, int totalLength, int chunkCount) {
   final bytes = Uint8List(12);
   ByteData.sublistView(bytes)
     ..setUint32(0, revision, Endian.little)
     ..setUint16(4, 0xffff, Endian.little)
-    ..setUint16(6, 1, Endian.little)
-    ..setUint32(8, utf8.encode(reportJson).length, Endian.little);
+    ..setUint16(6, chunkCount, Endian.little)
+    ..setUint32(8, totalLength, Endian.little);
   return bytes;
 }
 

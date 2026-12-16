@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' as material;
 import 'package:file_picker/file_picker.dart';
@@ -9,6 +10,8 @@ import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/features/dashboard/dashboard_common.dart';
+
+const _amberActionColor = Color(0xFFB45309);
 
 /// Shows tester status and available connection actions.
 class ConnectionPanel extends StatefulWidget {
@@ -222,6 +225,11 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     final scanning = client.status == DeviceStatus.scanning;
     final connecting = client.status == DeviceStatus.connecting;
     final reconnecting = client.status == DeviceStatus.reconnecting;
+    final materialDashboard = dashboardUsesMaterial(context);
+    final firmwareTint = CupertinoColors.activeBlue.resolveFrom(context);
+    final firmwareProgress = client.otaProgress.clamp(0, 1).toDouble();
+    final canChooseFirmware =
+        client.otaSupported && !client.otaBusy && !_choosingFirmware;
     final color = connected
         ? dashboardSuccessColor(context)
         : reconnecting
@@ -340,22 +348,30 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
             DashboardDataRow(label: 'Board', value: _detail('boardVersion')),
             Row(
               children: [
-                Expanded(
-                  flex: 4,
-                  child: Text(
-                    'Firmware',
-                    style: dashboardBodyTextStyle(context)
-                        .copyWith(color: dashboardMutedColor(context)),
+                Flexible(
+                  flex: 2,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      'Firmware',
+                      maxLines: 1,
+                      style: dashboardBodyTextStyle(context)
+                          .copyWith(color: dashboardMutedColor(context)),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  flex: 3,
-                  child: Text(
-                    _detail('firmwareVersion'),
-                    textAlign: TextAlign.right,
-                    overflow: TextOverflow.ellipsis,
-                    style: dashboardBodyTextStyle(context),
+                  flex: 5,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Text(
+                      _detail('firmwareVersion'),
+                      maxLines: 1,
+                      style: dashboardBodyTextStyle(context),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -366,22 +382,27 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                   child: DashboardButtonClip(
                     child: DashboardActionButton(
                       key: const ValueKey('firmware-update-button'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      color: client.otaSupported
-                          ? dashboardActionColor(context)
+                      padding: EdgeInsets.zero,
+                      color: canChooseFirmware
+                          ? firmwareTint
                           : dashboardNeutralFillColor(context),
-                      onPressed:
-                          !client.otaSupported ||
-                              client.otaBusy ||
-                              _choosingFirmware
-                          ? null
-                          : _chooseFirmware,
-                      child: _choosingFirmware
-                          ? dashboardProgressIndicator(context, radius: 8)
-                          : const Text('Update'),
+                      onPressed: canChooseFirmware ? _chooseFirmware : null,
+                      child: SizedBox.square(
+                        dimension: 48,
+                        child: Center(
+                          child: _choosingFirmware
+                              ? dashboardProgressIndicator(context, radius: 8)
+                              : Icon(
+                                  materialDashboard
+                                      ? material.Icons.system_update_alt
+                                      : CupertinoIcons.arrow_up_circle,
+                                  color: canChooseFirmware
+                                      ? CupertinoColors.white
+                                      : dashboardMutedColor(context),
+                                  size: 20,
+                                ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -398,30 +419,43 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
             if (client.otaSupported) ...[
               if (client.otaBusy) ...[
                 const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: DashboardButtonClip(
-                    child: DashboardActionButton(
-                      key: const ValueKey('firmware-update-cancel-button'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      color: dashboardErrorColor(context),
-                      onPressed: _cancelFirmwareUpdate,
-                      child: const Text('Cancel'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: materialDashboard
+                          ? material.LinearProgressIndicator(
+                              value: firmwareProgress,
+                              color: firmwareTint,
+                              backgroundColor: dashboardNeutralFillColor(
+                                context,
+                              ),
+                              semanticsLabel: 'Firmware update progress',
+                            )
+                          : CNProgressIndicator(
+                              value: firmwareProgress,
+                              tint: firmwareTint,
+                              semanticLabel: 'Firmware update progress',
+                            ),
                     ),
-                  ),
-                ),
-              ],
-              if (client.otaBusy) ...[
-                const SizedBox(height: 8),
-                Semantics(
-                  label: 'Firmware update progress',
-                  value: '${(client.otaProgress.clamp(0, 1) * 100).round()}%',
-                  child: material.LinearProgressIndicator(
-                    value: client.otaProgress.clamp(0, 1).toDouble(),
-                  ),
+                    const SizedBox(width: 12),
+                    DashboardButtonClip(
+                      child: DashboardActionButton(
+                        key: const ValueKey('firmware-update-cancel-button'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        color: _amberActionColor,
+                        onPressed: _cancelFirmwareUpdate,
+                        child: Text(
+                          'Cancel',
+                          style: dashboardBodyTextStyle(context).copyWith(
+                            color: dashboardActionForegroundColor(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
               if (client.otaMessage != null &&
@@ -477,7 +511,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                         key: const ValueKey('tester-save-button'),
                         padding: const EdgeInsets.symmetric(vertical: 11),
                         color: canSave
-                            ? const Color(0xFFB45309)
+                            ? _amberActionColor
                             : dashboardNeutralFillColor(context),
                         onPressed: canSave && !client.otaBusy ? _save : null,
                         child: _saving
@@ -637,15 +671,17 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   );
 }
 
-/// Shows link and DHCP details with connectivity actions.
-class EthernetPanel extends StatelessWidget {
+/// Shows link and IP configuration with connectivity actions.
+class EthernetPanel extends StatefulWidget {
   /// Creates a connectivity panel for [client] and [report].
   const EthernetPanel({
+    super.key,
     required this.client,
     required this.report,
     required this.connectivityReportPending,
-    required this.expanded,
-    required this.onToggle,
+    required this.waitingForCarrier,
+    required this.onSetLinkEnabled,
+    this.initiallyExpanded = false,
   });
 
   /// Client that runs connectivity actions.
@@ -657,89 +693,99 @@ class EthernetPanel extends StatelessWidget {
   /// True while the app waits for a connectivity report.
   final bool connectivityReportPending;
 
-  /// True when the detail section is open.
-  final bool expanded;
+  /// Whether a link enable command is waiting for carrier.
+  final bool waitingForCarrier;
 
-  /// Callback that changes the detail state.
-  final VoidCallback onToggle;
+  /// Starts a link toggle from this panel.
+  final Future<void> Function(bool enabled) onSetLinkEnabled;
+
+  /// Whether both address families start expanded.
+  final bool initiallyExpanded;
+
+  @override
+  State<EthernetPanel> createState() => _EthernetPanelState();
+}
+
+class _EthernetPanelState extends State<EthernetPanel> {
+  late bool _ipv4Expanded = widget.initiallyExpanded;
+  late bool _ipv6Expanded = widget.initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
-    final dhcp = report?.section('dhcp');
+    final report = widget.report;
+    final client = widget.client;
+    final dhcp = report?.ipv4Dhcp;
+    final ipv6 = report?.ipv6Connection;
     final leaseValid = dhcp?['valid'] == true;
     final linkUp = report?.linkUp == true;
-    final linkStatus = report == null
-        ? 'Waiting for tester'
-        : linkUp
-        ? 'Up'
-        : 'Down';
+    final updating =
+        widget.connectivityReportPending || client.connectivityActionBusy;
+    final link = DashboardDataRow(
+      label: 'Link',
+      value: report == null
+          ? 'Waiting for tester'
+          : linkUp
+          ? 'Up'
+          : 'Down',
+      valueColor: report == null
+          ? null
+          : linkUp
+          ? dashboardSuccessColor(context)
+          : dashboardErrorColor(context),
+    );
+    final dhcpIp = DashboardDataRow(
+      label: 'DHCP IP',
+      value: leaseValid ? dashboardText(dhcp?['ip']) : '—',
+    );
+    final slaacIp = DashboardDataRow(
+      label: 'SLAAC IP',
+      value: dashboardText(linkUp ? (ipv6?['address']) : null),
+    );
 
     return DashboardPanel(
       title: 'Connectivity',
       symbol: 'network',
-      expanded: expanded,
-      onToggle: onToggle,
-      summary: Column(
-        children: [
-          DashboardDataRow(
-            label: 'Link',
-            value: linkStatus,
-            valueColor: report == null
-                ? null
-                : linkUp
-                ? dashboardSuccessColor(context)
-                : dashboardErrorColor(context),
-          ),
-          if (connectivityReportPending || client.connectivityActionBusy)
-            Padding(
-              padding: const EdgeInsets.only(left: 24, bottom: 4),
-              child: Row(
-                children: [
-                  dashboardProgressIndicator(context),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Updating connectivity',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: dashboardBodyTextStyle(context)
-                          .copyWith(color: dashboardMutedColor(context)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          DashboardDataRow(
-            label: 'DHCP status',
-            value: leaseValid
-                ? 'Configured'
-                : report == null
-                ? 'Waiting for tester'
-                : 'Not configured',
-          ),
-          DashboardDataRow(
-            label: 'DHCP IP',
-            value: leaseValid ? dashboardText(dhcp?['ip']) : '—',
-          ),
-        ],
-      ),
+      expanded: _ipv4Expanded || _ipv6Expanded,
+      showChildWhenCollapsed: true,
+      onToggle: () => setState(() {
+        final expand = !_ipv4Expanded && !_ipv6Expanded;
+        _ipv4Expanded = expand;
+        _ipv6Expanded = expand;
+      }),
       footer: Row(
         children: [
           Expanded(
             child: DashboardButtonClip(
               child: DashboardActionButton(
                 padding: const EdgeInsets.symmetric(vertical: 11),
-                color: const Color(0xFFB45309),
+                color: _amberActionColor,
                 onPressed:
                     client.status == DeviceStatus.connected &&
                         linkUp &&
                         !client.connectivityActionBusy
                     ? () => unawaited(client.flushAddress())
                     : null,
-                child: Text(
-                  'Flush Address',
-                  style: dashboardBodyTextStyle(context)
-                      .copyWith(color: dashboardActionForegroundColor(context)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Flush Address',
+                        style: dashboardBodyTextStyle(context).copyWith(
+                          color: dashboardActionForegroundColor(context),
+                        ),
+                      ),
+                    ),
+                    if (updating) ...[
+                      const SizedBox(width: 8),
+                      Semantics(
+                        label: 'Updating connectivity',
+                        liveRegion: true,
+                        child: dashboardProgressIndicator(context, radius: 8),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -754,8 +800,9 @@ class EthernetPanel extends StatelessWidget {
                     : dashboardActionColor(context),
                 onPressed:
                     client.status == DeviceStatus.connected &&
+                        !widget.waitingForCarrier &&
                         !client.connectivityActionBusy
-                    ? () => unawaited(client.setLinkEnabled(!linkUp))
+                    ? () => unawaited(widget.onSetLinkEnabled(!linkUp))
                     : null,
                 child: Text(
                   linkUp ? 'Turn Link Off' : 'Turn Link On',
@@ -769,33 +816,16 @@ class EthernetPanel extends StatelessWidget {
         ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DashboardDataRow(
-            label: 'Link',
-            value: report == null
-                ? 'Waiting for tester'
-                : linkUp
-                ? 'Up'
-                : 'Down',
-            valueColor: report == null
-                ? null
-                : linkUp
-                ? dashboardSuccessColor(context)
-                : dashboardErrorColor(context),
+          link,
+          _IpSectionHeading(
+            title: 'IPv4',
+            expanded: _ipv4Expanded,
+            onToggle: () => setState(() => _ipv4Expanded = !_ipv4Expanded),
           ),
-          DashboardDataRow(
-            label: 'IPv4',
-            value: report == null
-                ? '—'
-                : report!.ipv4Configured
-                ? 'Configured'
-                : 'Not configured',
-          ),
-          if (leaseValid) ...[
-            DashboardDataRow(
-              label: 'Address',
-              value: dashboardText(dhcp?['ip']),
-            ),
+          dhcpIp,
+          if (_ipv4Expanded && leaseValid) ...[
             DashboardDataRow(
               label: 'Gateway',
               value: dashboardText(report?.dhcpGateway),
@@ -833,13 +863,114 @@ class EthernetPanel extends StatelessWidget {
                     : 'Not captive',
               ),
             _RawDhcpOptions(options: dhcp?['rawOptions']),
-          ] else
+          ] else if (_ipv4Expanded)
             DashboardEmptyDetail(
               text: report == null
                   ? 'Connect to a tester to see link and lease details.'
                   : 'No DHCPv4 lease available.',
             ),
+          _IpSectionHeading(
+            title: 'IPv6',
+            expanded: _ipv6Expanded,
+            onToggle: () => setState(() => _ipv6Expanded = !_ipv6Expanded),
+          ),
+          slaacIp,
+          if (_ipv6Expanded)
+            if (ipv6 == null)
+              const DashboardEmptyDetail(
+                text: 'No IPv6 connection details available.',
+              )
+            else ...[
+              DashboardDataRow(
+                label: 'Link-local IP',
+                value: dashboardText(ipv6['linkLocalAddress']),
+              ),
+              DashboardDataRow(
+                label: 'Router',
+                value: dashboardText(ipv6['router']),
+              ),
+              DashboardDataRow(
+                label: 'Router lifetime',
+                value: dashboardDuration(ipv6['routerLifetimeS']),
+              ),
+              DashboardDataRow(
+                label: 'Router advertisement',
+                value: _yesNo(ipv6['raSeen']),
+              ),
+              DashboardDataRow(
+                label: 'RA managed flag',
+                value: _yesNo(ipv6['raManaged']),
+              ),
+              DashboardDataRow(
+                label: 'RA other flag',
+                value: _yesNo(ipv6['raOther']),
+              ),
+              DashboardDataRow(
+                label: 'Stateless DHCPv6 enabled',
+                value: _yesNo(ipv6['dhcp6Enabled']),
+              ),
+              DashboardDataRow(
+                label: 'DNS',
+                value: dashboardText(ipv6['dnsMain']),
+              ),
+              DashboardDataRow(
+                label: 'Backup DNS',
+                value: dashboardText(ipv6['dnsBackup']),
+              ),
+            ],
         ],
+      ),
+    );
+  }
+
+  String _yesNo(Object? value) => switch (value) {
+    true => 'Yes',
+    false => 'No',
+    _ => '—',
+  };
+}
+
+class _IpSectionHeading extends StatelessWidget {
+  const _IpSectionHeading({
+    required this.title,
+    required this.expanded,
+    required this.onToggle,
+  });
+
+  final String title;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(
+      title,
+      style: dashboardBodyTextStyle(context)
+          .copyWith(fontWeight: FontWeight.w600),
+    );
+    const padding = EdgeInsets.symmetric(vertical: 6);
+    return Semantics(
+      expanded: expanded,
+      child: DashboardActionButton(
+        padding: padding,
+        minSize: 0,
+        onPressed: onToggle,
+        child: Row(
+          children: [
+            Expanded(child: label),
+            Icon(
+              dashboardUsesMaterial(context)
+                  ? expanded
+                        ? material.Icons.expand_less
+                        : material.Icons.expand_more
+                  : expanded
+                  ? CupertinoIcons.chevron_up
+                  : CupertinoIcons.chevron_down,
+              size: 16,
+              color: dashboardMutedColor(context),
+            ),
+          ],
+        ),
       ),
     );
   }

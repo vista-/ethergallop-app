@@ -36,6 +36,47 @@ void main() {
     expect(text, contains('System name: switch-a'));
   });
 
+  test('version 2 status uses IPv4 sections and hides failed measurements', () {
+    final report = EtherGallopReport(
+      revision: 1,
+      version: 2,
+      data: {
+        'connection': {
+          'linkUp': true,
+          'ipv4': {
+            'configured': true,
+            'dhcp': {'valid': true, 'ip': '192.0.2.9'},
+          },
+          'ipv6': {'configured': false},
+        },
+        'netdiag': {
+          'uptimeS': 12,
+          'ipv4': {
+            'state': 'complete',
+            'externalIp': {'ran': true, 'ok': false, 'address': '198.51.100.4'},
+            'pmtud': {'ran': true, 'ok': false, 'pmtu': 1400},
+            'pingGateway': {'ran': false, 'rttAvgMs': 0},
+          },
+          'ipv6': {
+            'externalIp': {'ran': true, 'ok': true, 'address': '2001:db8::1'},
+          },
+        },
+      },
+    );
+
+    final text = statusMarkdown(
+      title: 'Tester status',
+      report: report,
+      status: DeviceStatus.connected,
+    );
+    expect(text, contains('Address: 192.0.2.9'));
+    expect(text, contains('Uptime at pass (s): 12'));
+    expect(text, contains('Gateway ping: Not run'));
+    expect(text, isNot(contains('198.51.100.4')));
+    expect(text, isNot(contains('2001:db8::1')));
+    expect(text, isNot(contains('pmtu: 1400')));
+  });
+
   test('capture report has packet structure and tolerates short frames', () {
     final text = captureMarkdown(
       title: 'Capture',

@@ -50,9 +50,63 @@ void main() {
   });
 
   test('rejects unknown schema versions', () {
+    for (final version in ['3', '1.0']) {
+      expect(
+        () => EtherGallopReport.fromBytes(
+          utf8.encode(json.replaceFirst('"version":1', '"version":$version')),
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('validates the unsigned 32-bit report revision', () {
+    EtherGallopReport withRevision(int revision) => EtherGallopReport.fromBytes(
+      utf8.encode(json.replaceFirst('"revision":7', '"revision":$revision')),
+    );
+
+    expect(withRevision(0xffffffff).revision, 0xffffffff);
+    expect(() => withRevision(0x100000000), throwsFormatException);
+    expect(() => withRevision(-1), throwsFormatException);
+  });
+
+  test('reads v2 connection and separate family diagnostics', () {
+    final report = EtherGallopReport.fromBytes(
+      utf8.encode('''
+{"version":2,"revision":9,"data":{"connection":{"linkUp":true,"ipv4":{"configured":false,"dhcp":null},"ipv6":{"configured":true,"address":"2001:db8::2"}},"netdiag":{"uptimeS":42,"ipv4":{"state":"notApplicable"},"ipv6":{"state":"complete","unknown":7}},"extra":true}}
+'''),
+    );
+
+    expect(report.version, 2);
+    expect(report.linkUp, isTrue);
+    expect(report.ipv4Configured, isFalse);
+    expect(report.ipv6Configured, isTrue);
+    expect(report.ipv4Dhcp, isNull);
+    expect(report.ipv4Diagnostics?['state'], 'notApplicable');
+    expect(report.ipv6Diagnostics?['unknown'], 7);
+    expect(report.diagnosticsUptimeS, 42);
+    expect(report.data['extra'], isTrue);
+  });
+
+  test('keeps v1 diagnostics and safely ignores malformed optional maps', () {
+    final report = EtherGallopReport.fromBytes(
+      utf8.encode(
+        '{"version":1,"revision":1,"data":{"linkUp":true,"ipv4Configured":true,"dhcp":42,"netdiag":{"uptimeS":3,"state":"complete"}}}',
+      ),
+    );
+
+    expect(report.ipv4Dhcp, isNull);
+    expect(report.ipv4Diagnostics?['state'], 'complete');
+    expect(report.ipv6Diagnostics, isNull);
+    expect(report.diagnosticsUptimeS, 3);
+  });
+
+  test('rejects malformed v2 connection structure', () {
     expect(
       () => EtherGallopReport.fromBytes(
-        utf8.encode(json.replaceFirst('"version":1', '"version":2')),
+        utf8.encode(
+          '{"version":2,"revision":1,"data":{"connection":{"linkUp":true,"ipv4":{},"ipv6":{}}}}',
+        ),
       ),
       throwsFormatException,
     );

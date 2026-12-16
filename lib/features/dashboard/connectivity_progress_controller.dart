@@ -22,13 +22,40 @@ class ConnectivityProgressController extends ChangeNotifier {
   bool _pending = false;
   bool? _previousLinkUp;
   Timer? _timer;
+  Object? _linkEnableRequest;
 
-  /// True while the controller waits for the first IPv4 report.
+  /// True while waiting for carrier or the IPv4 report.
   bool get pending => _pending;
+
+  /// True while a link enable request is waiting for carrier.
+  bool get waitingForCarrier => _linkEnableRequest != null;
+
+  /// Sends a link command and keeps enable progress visible until carrier.
+  Future<void> setLinkEnabled(bool enabled) async {
+    if (waitingForCarrier || client.connectivityActionBusy) return;
+    if (!enabled) {
+      await client.setLinkEnabled(false);
+      return;
+    }
+
+    final request = Object();
+    _linkEnableRequest = request;
+    _pending = true;
+    _startTimer();
+    notifyListeners();
+    final accepted = await client.setLinkEnabled(true);
+    if (!accepted && identical(_linkEnableRequest, request)) {
+      _linkEnableRequest = null;
+      _pending = false;
+      _cancelTimer();
+      notifyListeners();
+    }
+  }
 
   @override
   void dispose() {
     client.removeListener(_onClientChanged);
+    _linkEnableRequest = null;
     _timer?.cancel();
     super.dispose();
   }
@@ -41,7 +68,8 @@ class ConnectivityProgressController extends ChangeNotifier {
   void _updateProgress() {
     final report = client.report;
     final connected = client.status == DeviceStatus.connected;
-    if (!connected || report?.linkUp == false) {
+    if (!connected || (report?.linkUp == false && !waitingForCarrier)) {
+      _linkEnableRequest = null;
       _pending = false;
       _initialProgressStarted = false;
       _cancelTimer();
@@ -49,6 +77,7 @@ class ConnectivityProgressController extends ChangeNotifier {
       if (report != null) _hasSeenReport = true;
       return;
     }
+    if (waitingForCarrier && report?.linkUp != true) return;
     if (report == null) {
       if (!_initialProgressStarted) {
         _initialProgressStarted = true;
@@ -62,13 +91,12 @@ class ConnectivityProgressController extends ChangeNotifier {
       _pending = false;
       _cancelTimer();
     }
-    final dhcp = report.section('dhcp');
-    if (dhcp?['valid'] == true) {
+    final carrierArrived = waitingForCarrier;
+    _linkEnableRequest = null;
+    if (report.ipv4Configured || report.ipv4Dhcp?['valid'] == true) {
       _pending = false;
       _cancelTimer();
-    } else if (_hasSeenReport &&
-        _previousLinkUp == false &&
-        report.linkUp == true) {
+    } else if (carrierArrived || (_hasSeenReport && _previousLinkUp == false)) {
       _pending = true;
       _startTimer();
     }
@@ -80,6 +108,7 @@ class ConnectivityProgressController extends ChangeNotifier {
     _cancelTimer();
     _timer = Timer(_timeout, () {
       _timer = null;
+      _linkEnableRequest = null;
       _pending = false;
       notifyListeners();
     });

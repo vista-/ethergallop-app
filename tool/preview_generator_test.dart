@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:ethergallop/app/main.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/capture.dart';
@@ -115,12 +113,14 @@ void main() {
           client: client,
           report: client.report,
           connectivityReportPending: false,
-          expanded: true,
-          onToggle: () {},
+          waitingForCarrier: false,
+          onSetLinkEnabled: (_) async {},
+          initiallyExpanded: true,
         ),
         'diagnostics': DiagnosticsPanel(
           client: client,
           report: client.report,
+          lastDiagnosticsReport: client.report,
           expanded: true,
           onToggle: () {},
         ),
@@ -163,25 +163,50 @@ void main() {
 class _PreviewClient extends EtherGallopClient {
   final _report = const EtherGallopReport(
     revision: 1,
+    version: 2,
     data: {
-      'linkUp': true,
-      'ipv4Configured': true,
-      'dhcp': {
-        'valid': true,
-        'ip': '192.0.2.10',
-        'gateway': '192.0.2.1',
-        'netmask': '255.255.255.0',
-        'dnsMain': '1.1.1.1',
-        'dnsBackup': '8.8.8.8',
-        'leaseTimeS': 3600,
-        'renewTimeS': 1800,
-        'rebindTimeS': 3150,
+      'connection': {
+        'linkUp': true,
+        'ipv4': {
+          'configured': true,
+          'dhcp': {
+            'valid': true,
+            'ip': '192.0.2.10',
+            'gateway': '192.0.2.1',
+            'netmask': '255.255.255.0',
+            'dnsMain': '1.1.1.1',
+            'dnsBackup': '8.8.8.8',
+            'leaseTimeS': 3600,
+            'renewTimeS': 1800,
+            'rebindTimeS': 3150,
+          },
+        },
+        'ipv6': {
+          'configured': true,
+          'address': '2001:db8::10',
+          'linkLocalAddress': 'fe80::10',
+          'router': 'fe80::1',
+          'routerLifetimeS': 1800,
+          'raSeen': true,
+          'raManaged': false,
+          'raOther': true,
+          'dhcp6Enabled': true,
+          'dnsMain': '2001:4860:4860::8888',
+        },
       },
       'netdiag': {
-        'pingGateway': {'ran': true, 'sent': 4, 'received': 4, 'rttAvgMs': 2.3},
-        'ping1111': {'ran': true, 'sent': 4, 'received': 4, 'rttAvgMs': 11.2},
-        'tcpGoogle80': {'ran': true, 'ok': true},
-        'stun': {'ran': true, 'sent': 4, 'received': 4, 'lossPct': 0},
+        'ipv4': {
+          'state': 'complete',
+          'pingGateway': {
+            'ran': true,
+            'sent': 4,
+            'received': 4,
+            'rttAvgMs': 2.3,
+          },
+          'ping1111': {'ran': true, 'sent': 4, 'received': 4, 'rttAvgMs': 11.2},
+          'tcpGoogle80': {'ran': true, 'ok': true},
+          'stun': {'ran': true, 'sent': 4, 'received': 4, 'lossPct': 0},
+        },
       },
       'lldp': {
         'systemName': 'switch-01',

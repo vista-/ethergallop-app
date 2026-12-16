@@ -160,6 +160,7 @@ class DashboardPanel extends StatelessWidget {
     this.expanded,
     this.onToggle,
     this.footer,
+    this.showChildWhenCollapsed = false,
     required this.child,
   });
 
@@ -180,6 +181,9 @@ class DashboardPanel extends StatelessWidget {
 
   /// Actions to show below the details.
   final Widget? footer;
+
+  /// Keeps interactive child content visible when the panel is collapsed.
+  final bool showChildWhenCollapsed;
 
   /// Main panel content.
   final Widget child;
@@ -245,7 +249,10 @@ class DashboardPanel extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (expanded!) ...[const SizedBox(height: 6), child],
+                  if (expanded! || showChildWhenCollapsed) ...[
+                    const SizedBox(height: 6),
+                    child,
+                  ],
                   if (footer != null) ...[const SizedBox(height: 12), footer!],
                 ] else if (title != null) ...[
                   Row(

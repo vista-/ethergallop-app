@@ -6,6 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 class _Client extends EtherGallopClient {
   DeviceStatus currentStatus = DeviceStatus.connected;
   EtherGallopReport? reportValue;
+  bool acceptsLinkCommand = true;
+
+  @override
+  bool get connectivityActionBusy => false;
+
+  @override
+  Future<bool> setLinkEnabled(bool enabled) async => acceptsLinkCommand;
 
   @override
   DeviceStatus get status => currentStatus;
@@ -26,6 +33,30 @@ class _Client extends EtherGallopClient {
 }
 
 void main() {
+  testWidgets('link enable clears progress on rejection or no carrier', (
+    tester,
+  ) async {
+    final client = _Client()
+      ..reportValue = const EtherGallopReport(
+        revision: 1,
+        data: {'linkUp': false, 'ipv4Configured': false},
+      );
+    final controller = ConnectivityProgressController(client);
+    addTearDown(controller.dispose);
+
+    client.acceptsLinkCommand = false;
+    await controller.setLinkEnabled(true);
+    expect(controller.pending, isFalse);
+
+    client.acceptsLinkCommand = true;
+    await controller.setLinkEnabled(true);
+    expect(controller.pending, isTrue);
+    expect(controller.waitingForCarrier, isTrue);
+    await tester.pump(const Duration(seconds: 8));
+    expect(controller.pending, isFalse);
+    expect(controller.waitingForCarrier, isFalse);
+  });
+
   testWidgets('progress times out and clears when DHCP becomes valid', (
     tester,
   ) async {

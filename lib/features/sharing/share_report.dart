@@ -27,7 +27,7 @@ String statusMarkdown({
   out.writeln(
     'IPv4: ${report.ipv4Configured ? 'Configured' : 'Not configured'}',
   );
-  _writeMap(out, report.section('dhcp'), const {
+  _writeMap(out, report.ipv4Dhcp, const {
     'valid': 'Lease valid',
     'ip': 'Address',
     'gateway': 'Gateway',
@@ -42,7 +42,7 @@ String statusMarkdown({
     'rawOptions': 'DHCP options',
   });
   out.write('\n## IP diagnostics\n');
-  _writeMap(out, report.section('netdiag'), const {
+  _writeMap(out, _ipv4DiagnosticsForExport(report), const {
     'uptimeS': 'Uptime at pass (s)',
     'captivePortal': 'Captive portal',
     'pingGateway': 'Gateway ping',
@@ -63,6 +63,38 @@ String statusMarkdown({
     'ttlS': 'Expires in (s)',
   });
   return out.toString();
+}
+
+Map<String, dynamic>? _ipv4DiagnosticsForExport(EtherGallopReport report) {
+  final diagnostics = report.ipv4Diagnostics;
+  if (diagnostics == null) return null;
+  final version2 = report.version == 2;
+  final state = diagnostics['state'];
+  if (version2 && state != 'complete') {
+    return switch (state) {
+      'pending' => {'state': 'In progress'},
+      'notApplicable' => {'state': 'Unavailable'},
+      _ => null,
+    };
+  }
+
+  final externalIp = diagnostics['externalIp'];
+  final pmtud = diagnostics['pmtud'];
+  return {
+    for (final entry in diagnostics.entries)
+      entry.key: switch (entry.value) {
+        {'ran': false} when version2 => 'Not run',
+        _ => entry.value,
+      },
+    if (version2) 'uptimeS': report.diagnosticsUptimeS,
+    if (version2 &&
+        externalIp is Map &&
+        externalIp['ran'] == true &&
+        externalIp['ok'] != true)
+      'externalIp': {...externalIp, 'address': null},
+    if (version2 && pmtud is Map && pmtud['ran'] == true && pmtud['ok'] != true)
+      'pmtud': {...pmtud, 'pmtu': null},
+  };
 }
 
 /// Renders the PTP snapshot fields shown on the PTP tab.

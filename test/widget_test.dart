@@ -26,7 +26,8 @@ void main() {
     );
 
     final title = find.text('Connectivity');
-    expect(find.text('IPv4'), findsNothing);
+    expect(find.text('IPv4'), findsOneWidget);
+    expect(find.text('No DHCPv4 lease available.'), findsNothing);
     final titleTop = tester.getTopLeft(title).dy;
     final titleCenterX = tester.getCenter(title).dx;
     await tester.tapAt(Offset(titleCenterX, titleTop - 8));
@@ -38,7 +39,8 @@ void main() {
     final chevron = find.byIcon(CupertinoIcons.chevron_up).first;
     await tester.tapAt(tester.getCenter(chevron));
     await tester.pumpAndSettle();
-    expect(find.text('IPv4'), findsNothing);
+    expect(find.text('IPv4'), findsOneWidget);
+    expect(find.text('No DHCPv4 lease available.'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(milliseconds: 500));
   });
@@ -846,7 +848,7 @@ void main() {
     expect(find.text('Connectivity'), findsOneWidget);
     expect(find.text('Flush Address'), findsOneWidget);
     expect(find.text('DHCP IP'), findsOneWidget);
-    expect(find.text('No diagnostics report yet.'), findsOneWidget);
+    expect(find.text('Gateway ping'), findsOneWidget);
     expect(find.text('No tester connected'), findsOneWidget);
     expect(
       tester
@@ -871,6 +873,7 @@ void main() {
       isNull,
     );
 
+    await tester.ensureVisible(find.text('Find tester'));
     await tester.tap(find.text('Find tester'));
     await tester.pump();
 
@@ -1029,20 +1032,29 @@ void main() {
     );
 
     for (final panel in [
-      (title: 'Connectivity', firstRow: 'Link'),
-      (title: 'IP diagnostics', firstRow: 'No diagnostics report yet.'),
-      (title: 'LLDP neighbor', firstRow: 'No LLDP neighbor detected.'),
+      (title: 'Connectivity', summary: 'Link', detail: 'Link'),
+      (
+        title: 'IP diagnostics',
+        summary: 'Gateway ping',
+        detail: 'No diagnostics report yet.',
+      ),
+      (
+        title: 'LLDP neighbor',
+        summary: 'No LLDP neighbor detected.',
+        detail: 'No LLDP neighbor detected.',
+      ),
     ]) {
       final title = find.text(panel.title);
-      final row = find.text(panel.firstRow);
       await tester.ensureVisible(title);
       final collapsedOffset =
-          tester.getTopLeft(row).dy - tester.getTopLeft(title).dy;
+          tester.getTopLeft(find.text(panel.summary)).dy -
+          tester.getTopLeft(title).dy;
 
       await tester.tap(title);
       await tester.pumpAndSettle();
       final expandedOffset =
-          tester.getTopLeft(row).dy - tester.getTopLeft(title).dy;
+          tester.getTopLeft(find.text(panel.detail)).dy -
+          tester.getTopLeft(title).dy;
       expect(expandedOffset, collapsedOffset, reason: panel.title);
 
       await tester.tap(title);
@@ -1102,7 +1114,8 @@ void main() {
 
       await tester.tap(chevron(CupertinoIcons.chevron_up));
       await tester.pumpAndSettle();
-      expect(find.text('IPv4'), findsNothing);
+      expect(find.text('IPv4'), findsOneWidget);
+      expect(find.text('No DHCPv4 lease available.'), findsNothing);
       expect(chevron(CupertinoIcons.chevron_down), findsOneWidget);
       expect(
         tester.getRect(headerButton).height,
@@ -1112,7 +1125,7 @@ void main() {
   });
 
   testWidgets(
-    'diagnostics button fills its panel and adds no requested status',
+    'diagnostics button keeps its size and shows a spinner beside its label',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
@@ -1128,14 +1141,13 @@ void main() {
         MyApp(platform: TargetPlatform.iOS, client: client),
       );
 
-      Finder buttonClip(String label) => find
-          .ancestor(of: find.text(label), matching: find.byType(ClipPath))
-          .first;
+      Finder buttonClip(Finder child) =>
+          find.ancestor(of: child, matching: find.byType(ClipPath)).first;
 
       final findTesterWidth = tester
-          .getSize(buttonClip('Find another tester'))
+          .getSize(buttonClip(find.text('Find another tester')))
           .width;
-      final diagnosticsClip = buttonClip('Run diagnostics');
+      final diagnosticsClip = buttonClip(find.text('Run diagnostics'));
       final diagnosticsWidth = tester.getSize(diagnosticsClip).width;
       expect(diagnosticsWidth, findTesterWidth);
       final lldpTopBefore = tester.getTopLeft(find.text('LLDP neighbor')).dy;
@@ -1145,12 +1157,14 @@ void main() {
 
       expect(client.diagnosticsRequested, isTrue);
       expect(find.text('Run diagnostics'), findsOneWidget);
-      expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
+      final spinner = find.byType(CupertinoActivityIndicator);
+      expect(spinner, findsOneWidget);
+      expect(tester.getSize(buttonClip(spinner)).width, diagnosticsWidth);
       expect(
         tester
             .widget<CupertinoButton>(
               find.ancestor(
-                of: find.text('Run diagnostics'),
+                of: spinner,
                 matching: find.byType(CupertinoButton),
               ),
             )
@@ -1555,12 +1569,12 @@ void main() {
       isNull,
     );
     await tester.tap(find.text('Turn Link On'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(client.linkEnabledCalls, [false, true]);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('link-up connectivity refresh shows bounded native progress', (
+  testWidgets('link enable keeps native progress visible through DHCP', (
     tester,
   ) async {
     final client = _FakeEtherGallopClient()
@@ -1572,19 +1586,66 @@ void main() {
     await tester.pumpWidget(
       MyApp(platform: TargetPlatform.iOS, client: client),
     );
+    final flushButton = find.ancestor(
+      of: find.text('Flush Address'),
+      matching: find.byType(CupertinoButton),
+    );
+    final flushSize = tester.getSize(flushButton);
+    final flushSpinner = find.descendant(
+      of: flushButton,
+      matching: find.byType(CupertinoActivityIndicator),
+    );
+    expect(flushSpinner, findsNothing);
     expect(find.text('Updating connectivity'), findsNothing);
+    final linkOn = find.text('Turn Link On');
+    final linkButtonTop = tester.getTopLeft(linkOn).dy;
+    await tester.tap(linkOn);
+    await tester.pump();
+    expect(client.linkEnabledCalls, [true]);
+    expect(find.text('Updating connectivity'), findsNothing);
+    expect(find.text('Flush Address'), findsOneWidget);
+    expect(flushSpinner, findsOneWidget);
+    expect(tester.getSize(flushButton), flushSize);
+    expect(tester.getTopLeft(linkOn).dy, linkButtonTop);
+    expect(
+      tester
+          .widget<CupertinoButton>(
+            find.ancestor(of: linkOn, matching: find.byType(CupertinoButton)),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(CupertinoButton),
+        matching: find.byType(CupertinoActivityIndicator),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.pump(const Duration(seconds: 2));
     client.publishReport(
       const EtherGallopReport(
         revision: 2,
+        data: {'linkUp': false, 'ipv4Configured': false},
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Updating connectivity'), findsNothing);
+    expect(flushSpinner, findsOneWidget);
+    client.publishReport(
+      const EtherGallopReport(
+        revision: 3,
         data: {'linkUp': true, 'ipv4Configured': false},
       ),
     );
     await tester.pump();
-    expect(find.text('Updating connectivity'), findsOneWidget);
-    expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
+    expect(find.text('Updating connectivity'), findsNothing);
+    expect(flushSpinner, findsOneWidget);
+    expect(tester.getTopLeft(find.text('Turn Link Off')).dy, linkButtonTop);
     client.publishReport(
       const EtherGallopReport(
-        revision: 3,
+        revision: 4,
         data: {
           'linkUp': true,
           'ipv4Configured': true,
@@ -1594,7 +1655,42 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Updating connectivity'), findsNothing);
+    expect(flushSpinner, findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('flush progress stays in its button with a valid lease', (
+    tester,
+  ) async {
+    final client = _FakeEtherGallopClient()
+      .._status = DeviceStatus.connected
+      ..connectivityActionBusyValue = true
+      ..currentReport = const EtherGallopReport(
+        revision: 1,
+        data: {
+          'linkUp': true,
+          'ipv4Configured': true,
+          'dhcp': {'valid': true, 'ip': '192.0.2.42'},
+        },
+      );
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
+
+    final flushButton = find.ancestor(
+      of: find.text('Flush Address'),
+      matching: find.byType(CupertinoButton),
+    );
+    expect(find.text('Updating connectivity'), findsNothing);
+    expect(find.text('192.0.2.42'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: flushButton,
+        matching: find.byType(CupertinoActivityIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.getSize(flushButton).height, greaterThan(0));
   });
 
   testWidgets('continuous ping repeats from each result and stops cleanly', (
@@ -1886,7 +1982,14 @@ void main() {
     await tester.pumpWidget(
       MyApp(platform: TargetPlatform.iOS, client: client),
     );
-    expect(find.text('Not run'), findsWidgets);
+    final tcpSummary = find
+        .ancestor(of: find.text('Google DNS + TCP'), matching: find.byType(Row))
+        .first;
+    expect(
+      find.descendant(of: tcpSummary, matching: find.text('—')),
+      findsOneWidget,
+    );
+    expect(find.text('Failed'), findsNothing);
 
     client.currentReport = report({'ran': true, 'ok': true});
     client.notifyListeners();

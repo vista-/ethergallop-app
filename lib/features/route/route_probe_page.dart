@@ -55,8 +55,9 @@ class _RouteProbePageState extends State<RouteProbePage> {
   String? get _selectedHost {
     switch (_destination) {
       case _Destination.gateway:
-        final dhcp = _controller.client.report?.section('dhcp');
-        final gateway = _controller.client.report?.dhcpGateway;
+        final report = _controller.client.report;
+        final dhcp = report?.ipv4Dhcp;
+        final gateway = report?.dhcpGateway;
         return dhcp?['valid'] == true && gateway != null && gateway.isNotEmpty
             ? gateway
             : null;

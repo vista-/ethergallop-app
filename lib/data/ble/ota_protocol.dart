@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 /// Wire constants and parsers for the EtherGallop BLE OTA service.
@@ -6,11 +7,59 @@ abstract final class OtaProtocol {
   static const controlId = '7B9E4D4E-1A6B-4E81-9A6D-454748000008';
   static const dataId = '7B9E4D4E-1A6B-4E81-9A6D-454748000009';
   static const statusId = '7B9E4D4E-1A6B-4E81-9A6D-45474800000A';
+  static const compressedDataId = '7B9E4D4E-1A6B-4E81-9A6D-45474800000B';
 
   static const start = 1;
   static const end = 2;
   static const activate = 3;
   static const abort = 4;
+  static const compressedStart = 5;
+  static const _rawBlockSize = 16384;
+  static const _maxCompressedBlockSize = 16402;
+
+  static Uint8List compressedStartValue({
+    required int boardId,
+    required int rawSize,
+    required List<int> sha256,
+    required int encodedSize,
+  }) {
+    if (boardId < 1 ||
+        boardId > 255 ||
+        rawSize < 1 ||
+        rawSize > 2 * 1024 * 1024 ||
+        sha256.length != 32 ||
+        encodedSize < 1 ||
+        encodedSize >
+            ((rawSize + _rawBlockSize - 1) ~/ _rawBlockSize) *
+                (_maxCompressedBlockSize + 2)) {
+      throw ArgumentError('Invalid compressed OTA START metadata.');
+    }
+    final value = Uint8List(42);
+    final data = ByteData.sublistView(value)
+      ..setUint8(0, compressedStart)
+      ..setUint8(1, boardId)
+      ..setUint32(2, rawSize, Endian.little);
+    value.setRange(6, 38, sha256);
+    data.setUint32(38, encodedSize, Endian.little);
+    return value;
+  }
+
+  static Uint8List compressBlocks(List<int> raw) {
+    if (raw.isEmpty) throw ArgumentError('Firmware image is empty.');
+    final output = BytesBuilder(copy: false);
+    final encoder = ZLibEncoder(level: 6);
+    for (var offset = 0; offset < raw.length; offset += _rawBlockSize) {
+      final encoded = encoder.convert(
+        raw.sublist(offset, (offset + _rawBlockSize).clamp(0, raw.length)),
+      );
+      if (encoded.length > _maxCompressedBlockSize) {
+        throw StateError('Compressed OTA block exceeds the tester limit.');
+      }
+      output.add([encoded.length & 0xff, encoded.length >> 8]);
+      output.add(encoded);
+    }
+    return output.takeBytes();
+  }
 
   static Uint8List startValue({
     required int boardId,
@@ -88,5 +137,25 @@ class OtaStatus {
       bootConfirmed: value[value.length == 43 ? 42 : 10] == 1,
       isFull: value.length == 43,
     );
+  }
+}
+
+/// Compressed transfer cursors: consumed stream position and flashed checkpoint.
+class OtaCursor {
+  const OtaCursor(this.consumed, this.checkpoint);
+  final int consumed;
+  final int checkpoint;
+
+  factory OtaCursor.parse(List<int> bytes) {
+    if (bytes.length != 8) {
+      throw FormatException('OTA cursor must be 8 bytes, got ${bytes.length}.');
+    }
+    final data = ByteData.sublistView(Uint8List.fromList(bytes));
+    final consumed = data.getUint32(0, Endian.little);
+    final checkpoint = data.getUint32(4, Endian.little);
+    if (checkpoint > consumed) {
+      throw FormatException('OTA checkpoint cannot exceed consumed bytes.');
+    }
+    return OtaCursor(consumed, checkpoint);
   }
 }

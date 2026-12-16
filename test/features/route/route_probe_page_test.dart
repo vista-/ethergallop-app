@@ -36,11 +36,10 @@ class _Client extends EtherGallopClient {
   void publish(int revision, Map<String, dynamic> probe) {
     reportValue = EtherGallopReport(
       revision: revision,
+      version: reportValue!.version,
       data: {
-        'linkUp': true,
-        'ipv4Configured': true,
-        'dhcp': {'valid': true, 'gateway': '192.168.1.1'},
-        'routeProbe': probe,
+        ...reportValue!.data,
+        'routeProbe': {'family': 'ipv4', ...probe},
       },
     );
     notifyListeners();
@@ -219,16 +218,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   });
 
-  testWidgets('report preserves MTR and ping results in CLI order', (
+  testWidgets('v2 report preserves MTR and ping results in CLI order', (
     tester,
   ) async {
     final client = _Client()
       ..reportValue = EtherGallopReport(
         revision: 0,
+        version: 2,
         data: {
-          'linkUp': true,
-          'ipv4Configured': true,
-          'dhcp': {'valid': true, 'gateway': '192.168.1.1'},
+          'connection': {
+            'linkUp': true,
+            'ipv4': {
+              'configured': true,
+              'dhcp': {'valid': true, 'gateway': '192.168.1.1'},
+            },
+            'ipv6': {'configured': true},
+          },
         },
       );
     final controller = RouteProbeController(client);

@@ -8,23 +8,62 @@ import 'dart:typed_data';
 /// with report fields that do not have typed accessors.
 class EtherGallopReport {
   /// Creates a report from an already validated revision and data map.
-  const EtherGallopReport({required this.revision, required this.data});
+  const EtherGallopReport({
+    required this.revision,
+    required this.data,
+    this.version = 1,
+  });
 
   /// Identifies the report snapshot used by chunk transfer.
   final int revision;
+
+  /// Report schema version.
+  final int version;
 
   /// Stores report fields as decoded JSON values.
   final Map<String, dynamic> data;
 
   /// Whether the tester reports an active Ethernet link.
-  bool get linkUp => data['linkUp'] as bool;
+  bool get linkUp => version == 1
+      ? data['linkUp'] as bool
+      : section('connection')!['linkUp'] as bool;
 
   /// Whether the tester reports a configured IPv4 address.
-  bool get ipv4Configured => data['ipv4Configured'] as bool;
+  bool get ipv4Configured => version == 1
+      ? data['ipv4Configured'] as bool
+      : section('connection')!['ipv4']['configured'] as bool;
+
+  /// Whether the tester reports a configured IPv6 address.
+  bool get ipv6Configured =>
+      version == 2 && section('connection')!['ipv6']['configured'] as bool;
+
+  /// IPv6 connection details exposed by schema v2.
+  Map<String, dynamic>? get ipv6Connection =>
+      version == 2 ? _map(section('connection')?['ipv6']) : null;
+
+  /// Whether this snapshot allows a manual diagnostic pass.
+  bool get canRunDiagnostics =>
+      linkUp && (version == 1 || ipv4Configured || ipv6Configured);
+
+  /// IPv4 DHCP lease object, when present.
+  Map<String, dynamic>? get ipv4Dhcp => version == 1
+      ? section('dhcp')
+      : _map(_map(section('connection')?['ipv4'])?['dhcp']);
+
+  /// IPv4 diagnostics. Version 1 retains its combined legacy map.
+  Map<String, dynamic>? get ipv4Diagnostics =>
+      version == 1 ? section('netdiag') : _map(section('netdiag')?['ipv4']);
+
+  /// IPv6 diagnostics, when present in version 2.
+  Map<String, dynamic>? get ipv6Diagnostics =>
+      version == 2 ? _map(section('netdiag')?['ipv6']) : null;
+
+  /// Diagnostic snapshot uptime, kept separate from family maps in version 2.
+  Object? get diagnosticsUptimeS => section('netdiag')?['uptimeS'];
 
   /// Returns the DHCP gateway when the field is a string.
   String? get dhcpGateway {
-    final value = section('dhcp')?['gateway'];
+    final value = ipv4Dhcp?['gateway'];
     return value is String ? value : null;
   }
 
@@ -32,12 +71,12 @@ class EtherGallopReport {
   bool get routeProbeActive => section('routeProbe')?['active'] == true;
 
   /// Returns a named object section, or null when the section is absent or invalid.
-  Map<String, dynamic>? section(String name) {
-    final value = data[name];
-    return value is Map<String, dynamic> ? value : null;
-  }
+  Map<String, dynamic>? section(String name) => _map(data[name]);
 
-  /// Decodes and validates a version 1 report envelope from UTF-8 JSON bytes.
+  static Map<String, dynamic>? _map(Object? value) =>
+      value is Map<String, dynamic> ? value : null;
+
+  /// Decodes and validates a version 1 or 2 report envelope from UTF-8 JSON bytes.
   ///
   /// Throws [FormatException] when the envelope, revision, or link state is invalid.
   factory EtherGallopReport.fromBytes(List<int> bytes) {
@@ -45,7 +84,8 @@ class EtherGallopReport {
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Report envelope must be a JSON object.');
     }
-    if (decoded['version'] != 1) {
+    final version = decoded['version'];
+    if (version is! int || (version != 1 && version != 2)) {
       throw FormatException(
         'Unsupported report version: ${decoded['version']}',
       );
@@ -53,16 +93,33 @@ class EtherGallopReport {
 
     final revision = decoded['revision'];
     final data = decoded['data'];
-    if (revision is! int || revision < 0 || data is! Map<String, dynamic>) {
+    if (revision is! int ||
+        revision < 0 ||
+        revision > 0xffffffff ||
+        data is! Map<String, dynamic>) {
       throw const FormatException(
         'Report envelope has invalid revision or data.',
       );
     }
-    if (data['linkUp'] is! bool || data['ipv4Configured'] is! bool) {
-      throw const FormatException('Report data has invalid link state.');
+    if (version == 1) {
+      if (data['linkUp'] is! bool || data['ipv4Configured'] is! bool) {
+        throw const FormatException('Report data has invalid link state.');
+      }
+    } else {
+      final connection = data['connection'];
+      if (connection is! Map<String, dynamic> ||
+          connection['linkUp'] is! bool ||
+          connection['ipv4'] is! Map<String, dynamic> ||
+          connection['ipv6'] is! Map<String, dynamic> ||
+          (connection['ipv4'] as Map)['configured'] is! bool ||
+          (connection['ipv6'] as Map)['configured'] is! bool) {
+        throw const FormatException(
+          'Report data has invalid connection state.',
+        );
+      }
     }
 
-    return EtherGallopReport(revision: revision, data: data);
+    return EtherGallopReport(revision: revision, version: version, data: data);
   }
 }
 
