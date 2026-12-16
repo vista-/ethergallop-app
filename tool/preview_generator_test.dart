@@ -1,4 +1,10 @@
+import 'package:fixnum/fixnum.dart';
+import 'package:ethergallop/data/ble/generated/report.pb.dart' as pb;
+import 'package:ethergallop/features/dashboard/tester_panel.dart';
 import 'package:ethergallop/app/main.dart';
+
+import '../test/fixtures/reports.dart';
+
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
@@ -104,7 +110,7 @@ void main() {
     });
 
     testWidgets('$name dashboard panel previews', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(430, 1100));
+      await tester.binding.setSurfaceSize(const Size(430, 2400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final client = _PreviewClient();
       final panels = <String, Widget>{
@@ -120,7 +126,6 @@ void main() {
         'diagnostics': DiagnosticsPanel(
           client: client,
           report: client.report,
-          lastDiagnosticsReport: client.report,
           expanded: true,
           onToggle: () {},
         ),
@@ -161,105 +166,84 @@ void main() {
 
 /// Gives previews fixed tester data without Bluetooth hardware.
 class _PreviewClient extends EtherGallopClient {
-  final _report = const EtherGallopReport(
-    revision: 1,
-    version: 2,
-    data: {
-      'connection': {
-        'linkUp': true,
-        'ipv4': {
-          'configured': true,
-          'dhcp': {
-            'valid': true,
-            'ip': '192.0.2.10',
-            'gateway': '192.0.2.1',
-            'netmask': '255.255.255.0',
-            'dnsMain': '1.1.1.1',
-            'dnsBackup': '8.8.8.8',
-            'leaseTimeS': 3600,
-            'renewTimeS': 1800,
-            'rebindTimeS': 3150,
-          },
-        },
-        'ipv6': {
-          'configured': true,
-          'address': '2001:db8::10',
-          'linkLocalAddress': 'fe80::10',
-          'router': 'fe80::1',
-          'routerLifetimeS': 1800,
-          'raSeen': true,
-          'raManaged': false,
-          'raOther': true,
-          'dhcp6Enabled': true,
-          'dnsMain': '2001:4860:4860::8888',
-        },
-      },
-      'netdiag': {
-        'ipv4': {
-          'state': 'complete',
-          'pingGateway': {
-            'ran': true,
-            'sent': 4,
-            'received': 4,
-            'rttAvgMs': 2.3,
-          },
-          'ping1111': {'ran': true, 'sent': 4, 'received': 4, 'rttAvgMs': 11.2},
-          'tcpGoogle80': {'ran': true, 'ok': true},
-          'stun': {'ran': true, 'sent': 4, 'received': 4, 'lossPct': 0},
-        },
-      },
-      'lldp': {
-        'systemName': 'switch-01',
-        'portDescription': 'Ethernet 1/12',
-        'systemDescription': 'Lab switch',
-        'pvidPresent': true,
-        'pvid': 20,
-      },
-      'ptp': {
-        'state': 'estimating',
-        'statusCode': 0,
-        'detected': true,
-        'sampleValid': true,
-        'masterValid': true,
-        'gmValid': true,
-        'observedBest': true,
-        'offsetValid': true,
-        'delayValid': true,
-        'rateValid': true,
-        'ptpTimeValid': true,
-        'announceValid': true,
-        'localId': '001122fffe334455',
-        'masterId': 'aabbccfffe667788',
-        'gmId': 'aabbccfffe667788',
-        'masterPortNumber': 1,
-        'domain': 0,
-        'transportSpecific': 0,
-        'profile': 'default',
-        'lastRxAgeMs': 120,
-        'offsetNs': 2300,
-        'pathDelayNs': 84000,
-        'ratePpb': 3.2,
-        'localPtpTimeNs': '1790000000123456789',
-        'syncCount': 40,
-        'followUpCount': 40,
-        'delayReqCount': 8,
-        'delayRespCount': 8,
-        'announceCount': 3,
-        'announce': {
-          'priority1': 128,
-          'priority2': 128,
-          'clockClass': 248,
-          'clockAccuracy': 254,
-          'offsetScaledLogVariance': 65535,
-          'stepsRemoved': 0,
-          'utcOffset': 37,
-          'timeTraceable': false,
-          'frequencyTraceable': false,
-          'ptpTimescale': true,
-        },
-        'timestampMode': 'software/receive-task',
-      },
-    },
+  final _report = EtherGallopReport(
+    connection: pb.Connection(
+      enabled: true,
+      linkUp: true,
+      linkId: 1,
+      ipv4: pb.Ipv4(
+        addressId: 11,
+        dhcp: pb.Lease(
+          ip: '192.0.2.10',
+          gateway: '192.0.2.1',
+          netmask: '255.255.255.0',
+          dnsMain: '1.1.1.1',
+          dnsBackup: '8.8.8.8',
+          leaseTimeS: 3600,
+          renewTimeS: 1800,
+          rebindTimeS: 3150,
+        ),
+      ),
+      ipv6: pb.Ipv6(
+        addressId: 12,
+        address: '2001:db8::10',
+        linkLocalAddress: 'fe80::10',
+        router: 'fe80::1',
+        routerLifetimeS: 1800,
+        raSeen: true,
+        raManaged: false,
+        raOther: true,
+        dhcp6Enabled: true,
+        dnsMain: '2001:4860:4860::8888',
+      ),
+    ),
+    lldp: pb.Neighbor(
+      linkId: 1,
+      ttlS: 120,
+      systemName: 'switch-01'.codeUnits,
+      portDescription: 'Ethernet 1/12'.codeUnits,
+      systemDescription: 'Lab switch'.codeUnits,
+      pvid: 20,
+    ),
+    ptp: pb.Ptp(
+      addressId: 11,
+      state: pb.Ptp_State.ESTIMATING,
+      statusCode: 0,
+      detected: true,
+      sampleValid: true,
+      observedBest: true,
+      localId: [0, 17, 34, 255, 254, 51, 68, 85],
+      masterId: [170, 187, 204, 255, 254, 102, 119, 136],
+      gmId: [170, 187, 204, 255, 254, 102, 119, 136],
+      masterPortNumber: 1,
+      domain: 0,
+      transportSpecific: 0,
+      lastRxAgeMs: 120,
+      offsetNs: Int64(2300),
+      pathDelayNs: Int64(84000),
+      ratePpb: 3,
+      localPtpTimeNs: Int64(1790000000123456789),
+      syncCount: 40,
+      followUpCount: 40,
+      delayReqCount: 8,
+      delayRespCount: 8,
+      announceCount: 3,
+      announce: pb.Announce(
+        priority1: 128,
+        priority2: 128,
+        clockClass: 248,
+        clockAccuracy: 254,
+        offsetScaledLogVariance: 65535,
+        stepsRemoved: 0,
+        utcOffset: 37,
+        timeTraceable: false,
+        frequencyTraceable: false,
+        ptpTimescale: true,
+      ),
+      timestampMode: 'software/receive-task',
+    ),
+    ipv4: completeFamily(11, 1),
+    ipv6: completeFamily(12, 2, ipv6: true),
   );
 
   late final _records = [

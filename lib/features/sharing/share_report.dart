@@ -1,8 +1,15 @@
+import '../../data/ble/generated/report.pb.dart' as pb;
+
 import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/domain/ipv6_format.dart';
 import 'package:ethergallop/domain/ptp.dart';
+
+// Device and packet strings must stay on one line and cannot add Markdown.
+String markdownField(String value) => value
+    .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ')
+    .replaceAllMapped(RegExp(r'[\\\[\]<>*_\x60|~]'), (m) => '\\${m[0]}');
 
 /// Renders connection and tester report fields as Markdown.
 ///
@@ -13,9 +20,9 @@ String statusMarkdown({
   required DeviceStatus status,
   String? deviceName,
 }) {
-  final out = StringBuffer('# $title\n\n## Connection\n\n')
+  final out = StringBuffer('# ${markdownField(title)}\n\n## Connection\n\n')
     ..writeln('Status: ${status.name}')
-    ..writeln('Device: ${deviceName ?? '—'}')
+    ..writeln('Device: ${markdownField(deviceName ?? '—')}')
     ..writeln('\n## Ethernet and DHCP\n');
   if (report == null) {
     out.write(
@@ -23,96 +30,144 @@ String statusMarkdown({
     );
     return out.toString();
   }
-  out.writeln('Link: ${report.linkUp ? 'Up' : 'Down'}');
-  out.writeln(
-    'IPv4: ${report.ipv4Configured ? 'Configured' : 'Not configured'}',
-  );
-  _writeMap(out, report.ipv4Dhcp, const {
-    'valid': 'Lease valid',
-    'ip': 'Address',
-    'gateway': 'Gateway',
-    'netmask': 'Netmask',
-    'dnsMain': 'DNS',
-    'dnsBackup': 'Backup DNS',
-    'leaseTimeS': 'Lease time (s)',
-    'renewTimeS': 'Renew in (s)',
-    'rebindTimeS': 'Rebind in (s)',
-    'capportOptionPresent': 'Captive portal option present',
-    'capportOptionCaptive': 'Captive portal',
-    'rawOptions': 'DHCP options',
-  });
-  out.write('\n## IP diagnostics\n');
-  _writeMap(out, _ipv4DiagnosticsForExport(report), const {
-    'uptimeS': 'Uptime at pass (s)',
-    'captivePortal': 'Captive portal',
-    'pingGateway': 'Gateway ping',
-    'ping1111': '1.1.1.1 ping',
-    'pingGoogle': 'Google ping',
-    'tcpGoogle80': 'TCP Google port 80',
-    'stun': 'STUN',
-    'externalIp': 'External IP',
-    'pmtud': 'Path MTU discovery',
-  });
-  out.write('\n## LLDP neighbor\n');
-  _writeMap(out, report.section('lldp'), const {
-    'systemName': 'System name',
-    'portDescription': 'Port',
-    'systemDescription': 'Description',
-    'pvidPresent': 'VLAN advertised',
-    'pvid': 'VLAN ID',
-    'ttlS': 'Expires in (s)',
-  });
+
+  final c = report.connection;
+  if (c == null) out.writeln('Connection details unavailable.');
+  if (c != null) {
+    out.writeln('Ethernet: ${c.enabled ? 'Enabled' : 'Disabled'}');
+    out.writeln('Link: ${c.linkUp ? 'Up' : 'Down'}');
+    final lease = report.ipv4Dhcp;
+    out.writeln(
+      'IPv4: ${report.ipv4Configured ? 'Configured' : 'Not configured'}',
+    );
+    if (lease != null) {
+      out.writeln('Address: ${markdownField(lease.ip)}');
+      out.writeln('Gateway: ${markdownField(lease.gateway)}');
+      out.writeln('Netmask: ${markdownField(lease.netmask)}');
+      out.writeln(
+        'DNS: ${markdownField(lease.dnsMain)} ${markdownField(lease.dnsBackup)}',
+      );
+      out.writeln(
+        'Lease / renew / rebind (s): ${lease.leaseTimeS} / ${lease.renewTimeS} / ${lease.rebindTimeS}',
+      );
+      if (lease.capportOptionPresent) {
+        out.writeln(
+          'Captive portal option: ${lease.capportOptionCaptive ? 'Captive' : 'Unrestricted'}',
+        );
+      }
+    }
+    if (report.options case final options?) {
+      out.writeln('DHCP options (${options.rawOptions.length})');
+      for (final o in options.rawOptions) {
+        final raw = o.value
+            .map((b) => b.toRadixString(16).padLeft(2, '0'))
+            .join();
+        out.writeln(
+          '${dhcp4OptionName(o.code)} (${o.originalLength} bytes): ${o.originalLength > o.value.length ? '$raw (truncated)' : markdownField(decodeDhcp4OptionValue(o.code, o.value))}',
+        );
+      }
+    }
+    final v = c.ipv6;
+    out.writeln(
+      'IPv6: ${report.ipv6Configured ? 'Configured' : 'Not configured'}',
+    );
+    out.writeln(
+      'SLAAC: ${_display(v.address)}${v.hasPrefixLength() ? '/${v.prefixLength}' : ''}',
+    );
+    out.writeln(
+      'Link-local: ${_display(v.linkLocalAddress)}${v.hasLinkLocalPrefixLength() ? '/${v.linkLocalPrefixLength}' : ''}',
+    );
+    out.writeln('Router: ${_display(v.router)} (${v.routerLifetimeS} s)');
+    out.writeln(
+      'RA seen: ${v.raSeen}, managed: ${v.raManaged}, other: ${v.raOther}',
+    );
+    out.writeln('DHCPv6 enabled: ${v.dhcp6Enabled}');
+    out.writeln('DNS: ${_display(v.dnsMain)} ${_display(v.dnsBackup)}');
+  } else {
+    out.writeln('No connection data available.');
+  }
+  out.writeln('\n## IP diagnostics');
+  for (final (name, f) in [('IPv4', report.ipv4), ('IPv6', report.ipv6)]) {
+    out.writeln('\n### $name — ${familyStatus(f)}');
+    if (f == null || f.state == pb.Family_State.NOT_APPLICABLE) continue;
+    if (f.hasStartedMs()) out.writeln('Uptime at pass: ${f.startedMs} ms');
+    void probes(String label, pb.Probes p) {
+      out.write('$label: ${testStatus(p.state, p.reason)}');
+      if (p.state == pb.TestState.DONE) {
+        out.write(
+          ' ${p.received}/${p.sent}, ${p.lossPct.toStringAsFixed(1)}% loss',
+        );
+        if (p.received > 0) {
+          out.write(
+            ', RTT min/avg/max ${[p.rttMinMs, p.rttAvgMs, p.rttMaxMs].map((n) => n.toStringAsFixed(1)).join('/')} ms, jitter ${p.jitterMs.toStringAsFixed(1)} ms',
+          );
+        }
+        if (label == 'STUN') {
+          out.write(
+            ', out of order ${p.outOfOrder} (${p.outOfOrderPct.toStringAsFixed(1)}%)',
+          );
+        }
+      }
+      out.writeln();
+    }
+
+    probes('Gateway ping', f.pingGateway);
+    if (f.hasCaptivePortal()) {
+      out.writeln('Captive portal: ${portalStatus(f.captivePortal)}');
+    }
+    probes('Cloudflare ping', f.ping1111);
+    probes('Google ping', f.pingGoogle);
+    final t = f.tcpGoogle80;
+    out.writeln(
+      'Google TCP: ${t.state == pb.TestState.DONE ? 'port ${t.port}, ${t.ok ? 'Success' : 'Failed'}, ${t.connectMs.toStringAsFixed(1)} ms' : testStatus(t.state, t.reason)}',
+    );
+    if (f.hasStun()) probes('STUN', f.stun);
+    final e = f.externalIp;
+    out.writeln(
+      'External IP: ${e.state == pb.TestState.DONE ? _display(observedText(e.address)) : testStatus(e.state, e.reason)}',
+    );
+    final m = f.pmtud;
+    out.writeln(
+      'Path MTU: ${m.state == pb.TestState.DONE ? '${m.pmtu} bytes' : testStatus(m.state, m.reason)}${m.error == 0 ? '' : ' (${m.error})'}',
+    );
+  }
+  out.writeln('\n## LLDP neighbor\n');
+  final n = report.lldp;
+  if (n == null) {
+    out.writeln(
+      report.unavailable.contains(6)
+          ? 'LLDP unavailable.'
+          : 'No LLDP neighbor detected.',
+    );
+  } else {
+    out.writeln('System name: ${markdownField(observedText(n.systemName))}');
+    out.writeln('Port name: ${markdownField(observedText(n.portDescription))}');
+    out.writeln(
+      'Description: ${markdownField(observedText(n.systemDescription))}',
+    );
+    out.writeln('VLAN ID: ${n.hasPvid() ? n.pvid : 'Not advertised'}');
+    out.writeln('TTL: ${n.ttlS} s');
+  }
   return out.toString();
 }
 
-Map<String, dynamic>? _ipv4DiagnosticsForExport(EtherGallopReport report) {
-  final diagnostics = report.ipv4Diagnostics;
-  if (diagnostics == null) return null;
-  final version2 = report.version == 2;
-  final state = diagnostics['state'];
-  if (version2 && state != 'complete') {
-    return switch (state) {
-      'pending' => {'state': 'In progress'},
-      'notApplicable' => {'state': 'Unavailable'},
-      _ => null,
-    };
-  }
-
-  final externalIp = diagnostics['externalIp'];
-  final pmtud = diagnostics['pmtud'];
-  return {
-    for (final entry in diagnostics.entries)
-      entry.key: switch (entry.value) {
-        {'ran': false} when version2 => 'Not run',
-        _ => entry.value,
-      },
-    if (version2) 'uptimeS': report.diagnosticsUptimeS,
-    if (version2 &&
-        externalIp is Map &&
-        externalIp['ran'] == true &&
-        externalIp['ok'] != true)
-      'externalIp': {...externalIp, 'address': null},
-    if (version2 && pmtud is Map && pmtud['ran'] == true && pmtud['ok'] != true)
-      'pmtud': {...pmtud, 'pmtu': null},
-  };
-}
-
-/// Renders the PTP snapshot fields shown on the PTP tab.
 String ptpMarkdown({
   required String title,
   required EtherGallopReport? report,
 }) {
-  final ptp = PtpSnapshot.fromReport(report);
-  final out = StringBuffer('# $title\n\n## PTP observation\n\n');
+  final ptp = report?.ptp;
+  final out = StringBuffer(
+    '# ${markdownField(title)}\n\n## PTP observation\n\n',
+  );
   if (ptp == null) {
     out.write('No PTP snapshot available.\n');
     return out.toString();
   }
 
-  out.writeln('State: ${ptp.state ?? '—'}');
-  if (ptp.state == 'stale') {
+  out.writeln('State: ${ptp.state.name.toLowerCase()}');
+  if (ptp.state == Ptp_State.STALE) {
     out.writeln('This is the last observation. It is stale.');
-  } else if (ptp.state == 'error') {
+  } else if (ptp.state == Ptp_State.ERROR) {
     out.writeln(
       'This observation has an error. Measurements may not be current.',
     );
@@ -122,64 +177,48 @@ String ptpMarkdown({
   out.writeln(
     'Observed best candidate: ${ptp.observedBest == true ? 'Yes (partial observed result)' : 'No'}',
   );
-  out.writeln('Local identity: ${ptp.localId ?? '—'}');
+  out.writeln('Local identity: ${clockId(ptp.localId)}');
   out.writeln(
-    'Selected master: ${ptp.masterValid == true ? ptp.masterId ?? '—' : '—'}',
+    'Selected master: ${ptp.hasMasterId() ? clockId(ptp.masterId) : '—'}',
   );
   out.writeln(
-    'Master port: ${ptp.masterValid == true ? _display(ptp.masterPortNumber) : '—'}',
+    'Master port: ${ptp.hasMasterId() ? _display(ptp.masterPortNumber) : '—'}',
   );
-  out.writeln('Grandmaster: ${ptp.gmValid == true ? ptp.gmId ?? '—' : '—'}');
+  out.writeln('Grandmaster: ${ptp.hasGmId() ? clockId(ptp.gmId) : '—'}');
   out.writeln('Domain: ${_display(ptp.domain)}');
   out.writeln('Transport specific: ${_display(ptp.transportSpecific)}');
   out.writeln('Profile: ${_display(ptp.profile)}');
   out.writeln('Timestamp mode: ${_display(ptp.timestampMode)}');
 
-  final sampleValid =
-      ptp.sampleValid == true && ptp.state != 'stale' && ptp.state != 'error';
+  final sampleValid = ptp.current;
   out.writeln(
-    'Offset residual: ${_measurement(ptp.offsetNs, ptp.offsetValid == true && sampleValid, 'ns')}',
+    'Offset residual: ${_measurement(ptp.offsetNs.toInt(), ptp.hasOffsetNs() && sampleValid, 'ns')}',
   );
   out.writeln(
-    'Path delay: ${_measurement(ptp.pathDelayNs, ptp.delayValid == true && sampleValid, 'ns')}',
+    'Path delay: ${_measurement(ptp.pathDelayNs.toInt(), ptp.hasPathDelayNs() && sampleValid, 'ns')}',
   );
   out.writeln(
-    'Frequency rate: ${_measurement(ptp.ratePpb, ptp.rateValid == true && sampleValid, 'ppb')}',
+    'Frequency rate: ${_measurement(ptp.ratePpb, ptp.hasRatePpb() && sampleValid, 'ppb')}',
   );
-  final time = ptp.ptpTimeValid == true && sampleValid
-      ? _ptpClock(ptp.localPtpTimeNs)
+  final time = ptp.hasLocalPtpTimeNs() && sampleValid
+      ? formatPtpClock(ptp.anchor, Duration.zero)
       : null;
   out.writeln('Estimated local PTP timescale time: ${time ?? '—'} (not UTC)');
-  final announce = ptp.announceValid == true ? ptp.announce : null;
+  final announce = ptp.hasAnnounce() ? ptp.announce : null;
   if (announce != null) {
     out.write('\n### Announce dataset\n');
-    _writeMap(
-      out,
-      {
-        'priority1': announce.priority1,
-        'priority2': announce.priority2,
-        'clockClass': announce.clockClass,
-        'clockAccuracy': announce.clockAccuracy,
-        'offsetScaledLogVariance': announce.offsetScaledLogVariance,
-        'stepsRemoved': announce.stepsRemoved,
-        'utcOffset': announce.utcOffset,
-        'timeTraceable': announce.timeTraceable,
-        'frequencyTraceable': announce.frequencyTraceable,
-        'ptpTimescale': announce.ptpTimescale,
-      },
-      const {
-        'priority1': 'Priority 1',
-        'priority2': 'Priority 2',
-        'clockClass': 'Clock class',
-        'clockAccuracy': 'Clock accuracy',
-        'offsetScaledLogVariance': 'Offset scaled log variance',
-        'stepsRemoved': 'Steps removed',
-        'utcOffset': 'UTC offset',
-        'timeTraceable': 'Time traceable',
-        'frequencyTraceable': 'Frequency traceable',
-        'ptpTimescale': 'PTP timescale',
-      },
+    out.writeln('Priority 1: ${announce.priority1}');
+    out.writeln('Priority 2: ${announce.priority2}');
+    out.writeln('Clock class: ${announce.clockClass}');
+    out.writeln('Clock accuracy: ${announce.clockAccuracy}');
+    out.writeln(
+      'Offset scaled log variance: ${announce.offsetScaledLogVariance}',
     );
+    out.writeln('Steps removed: ${announce.stepsRemoved}');
+    out.writeln('UTC offset: ${announce.utcOffset}');
+    out.writeln('Time traceable: ${announce.timeTraceable}');
+    out.writeln('Frequency traceable: ${announce.frequencyTraceable}');
+    out.writeln('PTP timescale: ${announce.ptpTimescale}');
   } else {
     out.write('\nAnnounce dataset: —\n');
   }
@@ -201,48 +240,9 @@ String _withUnit(Object? value, String unit) =>
 String _measurement(num? value, bool valid, String unit) =>
     valid ? _withUnit(value, unit) : '—';
 
-String? _ptpClock(BigInt? value) {
-  if (value == null) return null;
-  final tenths = value ~/ BigInt.from(100000000);
-  final secondOfDay = ((tenths ~/ BigInt.from(10)) % BigInt.from(86400))
-      .toInt();
-  final hours = (secondOfDay ~/ 3600).toString().padLeft(2, '0');
-  final minutes = ((secondOfDay % 3600) ~/ 60).toString().padLeft(2, '0');
-  final seconds = (secondOfDay % 60).toString().padLeft(2, '0');
-  final fraction = (tenths % BigInt.from(10)).toString();
-  return '$hours:$minutes:$seconds.$fraction';
-}
-
-void _writeMap(
-  StringBuffer out,
-  Map<String, dynamic>? values,
-  Map<String, String> labels,
-) {
-  if (values == null || values.isEmpty) {
-    out.write('No data available.\n');
-    return;
-  }
-  for (final entry in values.entries) {
-    out.writeln(
-      '${labels[entry.key] ?? _label(entry.key)}: ${_display(entry.value)}',
-    );
-  }
-}
-
-String _label(String key) => key
-    .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'), (m) => '${m[1]} ${m[2]}')
-    .replaceFirstMapped(RegExp(r'^[a-z]'), (m) => m[0]!.toUpperCase());
-
-String _display(Object? value) {
-  if (value == null) return '—';
-  if (value is Map) {
-    return value.entries
-        .map((e) => '${e.key}: ${_display(e.value)}')
-        .join('; ');
-  }
-  if (value is List) return value.map(_display).join(', ');
-  return formatIpv6Literal(value.toString());
-}
+String _display(Object? value) => value == null || value == ''
+    ? '—'
+    : markdownField(formatIpv6Literal(value.toString()));
 
 /// Renders captured Ethernet packets as a compact Markdown packet summary.
 ///
@@ -252,7 +252,7 @@ String captureMarkdown({
   required String title,
   required List<CaptureRecord> records,
 }) {
-  final out = StringBuffer('# $title\n\n```text\n');
+  final out = StringBuffer('# ${markdownField(title)}\n\n```text\n');
   for (final record in records) {
     final b = record.bytes;
     out.writeln('=====|');
@@ -260,11 +260,16 @@ String captureMarkdown({
       out.writeln('Eth  | Incomplete Ethernet header (${b.length}/14 bytes)');
       continue;
     }
-    final dst = _mac(b, 0), src = _mac(b, 6);
-    var type = _be16(b, 12), offset = 14;
-    while ({0x8100, 0x88a8, 0x9100}.contains(type) && b.length >= offset + 4) {
-      type = _be16(b, offset + 2);
-      offset += 4;
+    final decoded = decodeCapturePacket(record);
+    final src = decoded.sourceMac!.toUpperCase(),
+        dst = decoded.destinationMac!.toUpperCase();
+    final offset = 14 + 4 * decoded.vlanIds.length;
+    final type = decoded.etherType;
+    if (type == null) {
+      out.writeln(
+        'Eth  | ${decoded.summary.replaceAll(RegExp(r'[\x00-\x1f]'), ' ')}',
+      );
+      continue;
     }
     final typeName = switch (type) {
       0x86dd => 'IPv6',
@@ -277,7 +282,7 @@ String captureMarkdown({
       'Eth  | $src > $dst et $typeName len ${record.originalLength}${record.truncated ? ' (captured ${b.length}; truncated)' : ''}',
     );
     if (type == 0x86dd) {
-      if (b.length < offset + 40 || b[offset] >> 4 != 6) {
+      if (decoded.sourceAddress == null) {
         out.writeln('Ip6  | Incomplete or malformed IPv6 header');
         continue;
       }
@@ -286,46 +291,28 @@ String captureMarkdown({
       final trafficClass = ((b[offset] & 15) << 4) | (b[offset + 1] >> 4);
       final flow =
           ((b[offset + 1] & 15) << 16) | (b[offset + 2] << 8) | b[offset + 3];
-      final source = _ip6(b, offset + 8), target = _ip6(b, offset + 24);
+      final source = decoded.sourceAddress, target = decoded.destinationAddress;
       out.writeln(
         'Ip6  | $source > $target tc $trafficClass fl $flow len $payloadLength ttl ${b[offset + 7]} proto ${_proto(next)}',
       );
-      _writeTransport(
-        out,
-        b,
-        offset + 40,
-        (offset + 40 + payloadLength).clamp(0, b.length),
-        next,
-      );
     } else if (type == 0x0800) {
-      if (b.length < offset + 20 || b[offset] >> 4 != 4) {
+      if (decoded.sourceAddress == null) {
         out.writeln('Ip4  | Incomplete or malformed IPv4 header');
         continue;
       }
-      final headerLength = (b[offset] & 15) * 4;
-      if (headerLength < 20 || b.length < offset + headerLength) {
-        out.writeln('Ip4  | Incomplete or malformed IPv4 header');
-        continue;
-      }
-      final source = b.sublist(offset + 12, offset + 16).join('.');
-      final target = b.sublist(offset + 16, offset + 20).join('.');
+      final source = decoded.sourceAddress, target = decoded.destinationAddress;
       final totalLength = _be16(b, offset + 2);
       final protocol = b[offset + 9];
       out.writeln(
         'Ip4  | $source > $target tc ${b[offset + 1]} len $totalLength ttl ${b[offset + 8]} proto ${_proto(protocol)}',
       );
-      if ((_be16(b, offset + 6) & 0x1fff) == 0) {
-        _writeTransport(
-          out,
-          b,
-          offset + headerLength,
-          (offset + totalLength).clamp(0, b.length),
-          protocol,
-        );
-      }
     } else if (type == 0x0806 || type == 0x88cc) {
-      final decoded = decodeCapturePacket(record);
-      out.writeln('${type == 0x0806 ? 'ARP  ' : 'LLDP '}| ${decoded.summary}');
+      out.writeln(
+        '${type == 0x0806 ? 'ARP  ' : 'LLDP '}| ${decoded.summary.replaceAll(RegExp(r'[\x00-\x1f]'), ' ')}',
+      );
+    }
+    if (decoded.transport case final range?) {
+      _writeTransport(out, b, range.start, range.end, decoded.ipProtocol!);
     }
   }
   if (records.isEmpty) out.writeln('No captured packets.');
@@ -379,10 +366,5 @@ int _be16(List<int> bytes, int offset) =>
     bytes[offset] << 8 | bytes[offset + 1];
 int _be32(List<int> bytes, int offset) =>
     _be16(bytes, offset) << 16 | _be16(bytes, offset + 2);
-String _mac(List<int> bytes, int offset) => List.generate(
-  6,
-  (i) => bytes[offset + i].toRadixString(16).padLeft(2, '0').toUpperCase(),
-).join(':');
-String _ip6(List<int> bytes, int offset) => formatIpv6Bytes(bytes, offset);
 String _proto(int number) =>
     const {1: 'Icmp', 6: 'Tcp', 17: 'Udp', 58: 'Icmp6'}[number] ?? '$number';

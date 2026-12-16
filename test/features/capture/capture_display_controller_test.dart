@@ -66,4 +66,23 @@ void main() {
       [4, 3, 2, 1],
     );
   });
+
+  test(
+    'unfiltered rows skip decoding and a new capture discards paused rows',
+    () {
+      final display = CaptureDisplayController()
+        ..setFilter('  ')
+        ..pause([_record(1)], epoch: 2);
+      final next = _record(2);
+      expect(
+        display.displayedRecords(
+          [next],
+          (_) => fail('unused decode'),
+          epoch: 3,
+        ),
+        [next],
+      );
+      expect(display.isPaused, isFalse);
+    },
+  );
 }

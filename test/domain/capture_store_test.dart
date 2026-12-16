@@ -14,6 +14,21 @@ CaptureRecord _record(int sequence, int timestampUs) => CaptureRecord(
 );
 
 void main() {
+  test('record snapshots stay immutable and are reused until a write', () {
+    final store = CaptureStore();
+    final first = store.records;
+    expect(store.records, same(first));
+    store.add(_record(1, 1), deviceId: 'a');
+    expect(first, isEmpty);
+    final after = store.records;
+    expect(after, hasLength(1));
+    expect(() => after.clear(), throwsUnsupportedError);
+    final epoch = store.epoch;
+    store.connectDevice('b');
+    expect(store.epoch, greaterThan(epoch));
+    expect(store.records, isEmpty);
+  });
+
   test('keeps the newest 2000 records and preserves the first timestamp', () {
     final store = CaptureStore();
     for (var index = 0; index <= CaptureStore.maximumRecords; index++) {

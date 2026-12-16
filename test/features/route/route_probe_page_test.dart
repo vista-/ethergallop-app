@@ -1,3 +1,4 @@
+import 'package:ethergallop/data/ble/generated/report.pb.dart' as pb;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,14 +34,10 @@ class _Client extends EtherGallopClient {
   @override
   Future<bool> stopRouteProbe() async => true;
 
-  void publish(int revision, Map<String, dynamic> probe) {
+  void publish(pb.Route route) {
     reportValue = EtherGallopReport(
-      revision: revision,
-      version: reportValue!.version,
-      data: {
-        ...reportValue!.data,
-        'routeProbe': {'family': 'ipv4', ...probe},
-      },
+      connection: reportValue?.connection,
+      route: route,
     );
     notifyListeners();
   }
@@ -223,18 +220,13 @@ void main() {
   ) async {
     final client = _Client()
       ..reportValue = EtherGallopReport(
-        revision: 0,
-        version: 2,
-        data: {
-          'connection': {
-            'linkUp': true,
-            'ipv4': {
-              'configured': true,
-              'dhcp': {'valid': true, 'gateway': '192.168.1.1'},
-            },
-            'ipv6': {'configured': true},
-          },
-        },
+        connection: pb.Connection(
+          enabled: true,
+          linkUp: true,
+          linkId: 1,
+          ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease(gateway: '192.168.1.1')),
+          ipv6: pb.Ipv6(addressId: 12),
+        ),
       );
     final controller = RouteProbeController(client);
     addTearDown(controller.dispose);
@@ -248,48 +240,65 @@ void main() {
     );
     await tester.tap(find.text('Start MTR'));
     await tester.pump();
-    client.publish(1, {
-      'mode': 'mtr',
-      'target': '192.168.1.1',
-      'active': true,
-      'round': 1,
-      'hops': [
-        {
-          'ttl': 1,
-          'status': 'echoReply',
-          'responder': '192.168.1.1',
-          'rttMs': 4.0,
-        },
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 1,
+        mode: pb.Route_Mode.MTR,
+        target: '192.168.1.1'.codeUnits,
+        active: true,
+        round: 1,
+        hops: [
+          pb.Hop(
+            ttl: 1,
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.168.1.1',
+            rttMs: 4.0,
+          ),
+        ],
+      ),
+    );
     await tester.pump();
     final mtrText = controller.cliReport;
     expect(mtrText, contains('MTR to 192.168.1.1'));
     expect(mtrText, contains('1. 192.168.1.1 0% 1 4.0'));
 
-    client.publish(2, {'mode': 'idle', 'active': false});
-    await tester.pump();
     await tester.tap(find.text('Stop MTR'));
+    await tester.pump();
+    client.publish(
+      pb.Route(
+        mode: pb.Route_Mode.MTR,
+        runId: 1,
+        target: '192.168.1.1'.codeUnits,
+      ),
+    );
     await tester.pump();
     await tester.tap(find.text('Start continuous ping'));
     await tester.pump();
-    client.publish(3, {
-      'mode': 'ping',
-      'target': '192.168.1.1',
-      'active': false,
-      'hops': [
-        {'status': 'echoReply', 'responder': '192.168.1.1', 'rttMs': 2.0},
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 3,
+        mode: pb.Route_Mode.PING,
+        target: '192.168.1.1'.codeUnits,
+        active: false,
+        hops: [
+          pb.Hop(
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.168.1.1',
+            rttMs: 2.0,
+          ),
+        ],
+      ),
+    );
     await tester.pump();
-    client.publish(4, {
-      'mode': 'ping',
-      'target': '192.168.1.1',
-      'active': false,
-      'hops': [
-        {'status': 'timeout'},
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 4,
+        mode: pb.Route_Mode.PING,
+        target: '192.168.1.1'.codeUnits,
+        active: false,
+        hops: [pb.Hop(status: pb.Hop_Status.TIMEOUT)],
+      ),
+    );
     await tester.pump();
 
     final report = controller.cliReport;

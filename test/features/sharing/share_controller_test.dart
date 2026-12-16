@@ -1,3 +1,4 @@
+import 'package:ethergallop/data/ble/generated/report.pb.dart' as pb;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ethergallop/domain/capture.dart';
@@ -30,11 +31,11 @@ class _Client extends EtherGallopClient {
 void main() {
   test('share title keeps name, LLDP suffix, and timestamp format', () {
     final client = _Client()
-      ..reportValue = const EtherGallopReport(
-        revision: 1,
-        data: {
-          'lldp': {'systemName': 'switch-a', 'portDescription': 'Gi1/0/1'},
-        },
+      ..reportValue = EtherGallopReport(
+        lldp: pb.Neighbor(
+          systemName: 'switch-a'.codeUnits,
+          portDescription: 'Gi1/0/1'.codeUnits,
+        ),
       );
     final controller = ShareController(client: client, routeReport: () => '');
 

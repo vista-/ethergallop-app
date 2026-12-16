@@ -1,3 +1,5 @@
+import 'package:ethergallop/data/ble/generated/report.pb.dart' as pb;
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,10 +34,10 @@ class _Client extends EtherGallopClient {
   @override
   Future<bool> stopRouteProbe() async => true;
 
-  void publish(int revision, Map<String, dynamic> probe) {
+  void publish(pb.Route route) {
     reportValue = EtherGallopReport(
-      revision: revision,
-      data: {'routeProbe': probe},
+      connection: reportValue?.connection,
+      route: route,
     );
     notifyListeners();
   }
@@ -45,39 +47,49 @@ class _Client extends EtherGallopClient {
 }
 
 void main() {
-  test('ping ignores old reports and accepts a wrapped revision', () async {
+  test('ping ignores previous run and accepts a new run', () async {
     final client = _Client()
-      ..reportValue = EtherGallopReport(
-        revision: 0xffffffff,
-        data: const {'routeProbe': null},
-      );
+      ..reportValue = EtherGallopReport(route: pb.Route(runId: 0xfffffffe));
     final controller = RouteProbeController(client);
     addTearDown(controller.dispose);
 
     final start = controller.startPing('192.0.2.1');
     controller.stopPing();
-    client.publish(0xfffffffe, {
-      'mode': 'ping',
-      'target': '192.0.2.1',
-      'active': false,
-      'hops': const [],
-    });
-    client.publish(0, {
-      'mode': 'ping',
-      'target': '192.0.2.2',
-      'active': false,
-      'hops': const [],
-    });
+    client.publish(
+      pb.Route(
+        runId: 0xfffffffe,
+        mode: pb.Route_Mode.PING,
+        target: '192.0.2.1'.codeUnits,
+        active: false,
+        hops: [],
+      ),
+    );
+    client.publish(
+      pb.Route(
+        runId: 1,
+        mode: pb.Route_Mode.PING,
+        target: '192.0.2.2'.codeUnits,
+        active: false,
+        hops: [],
+      ),
+    );
     expect(controller.pingStats.sent, 0);
 
-    client.publish(0, {
-      'mode': 'ping',
-      'target': '192.0.2.1',
-      'active': false,
-      'hops': [
-        {'status': 'echoReply', 'responder': '192.0.2.1', 'rttMs': 2.0},
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 2,
+        mode: pb.Route_Mode.PING,
+        target: '192.0.2.1'.codeUnits,
+        active: false,
+        hops: [
+          pb.Hop(
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.0.2.1',
+            rttMs: 2.0,
+          ),
+        ],
+      ),
+    );
     client.pingResult.complete(true);
     await start;
     expect(controller.pingStats.sent, 1);
@@ -95,14 +107,21 @@ void main() {
     expect(controller.pingRunning, isTrue);
     expect(controller.stopPingAfterResult, isTrue);
 
-    client.publish(1, {
-      'mode': 'ping',
-      'target': '192.0.2.1',
-      'active': false,
-      'hops': [
-        {'status': 'echoReply', 'responder': '192.0.2.1', 'rttMs': 3.5},
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 1,
+        mode: pb.Route_Mode.PING,
+        target: '192.0.2.1'.codeUnits,
+        active: false,
+        hops: [
+          pb.Hop(
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.0.2.1',
+            rttMs: 3.5,
+          ),
+        ],
+      ),
+    );
     expect(controller.pingStats.sent, 1);
     expect(client.pingCalls, 1);
 
@@ -129,21 +148,28 @@ void main() {
     expect(controller.pingStats.sent, 0);
 
     client.currentStatus = DeviceStatus.connected;
-    client.publish(1, {
-      'mode': 'ping',
-      'target': '192.0.2.1',
-      'active': false,
-      'hops': [
-        {'status': 'echoReply', 'responder': '192.0.2.1', 'rttMs': 3.5},
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 1,
+        mode: pb.Route_Mode.PING,
+        target: '192.0.2.1'.codeUnits,
+        active: false,
+        hops: [
+          pb.Hop(
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.0.2.1',
+            rttMs: 3.5,
+          ),
+        ],
+      ),
+    );
     expect(controller.pingStats.sent, 0);
     expect(client.pingCalls, 1);
   });
 
-  test('ping ignores stale revisions and reports for another target', () async {
+  test('ping ignores duplicate runs and reports for another target', () async {
     final client = _Client()
-      ..reportValue = EtherGallopReport(revision: 10, data: const {});
+      ..reportValue = EtherGallopReport(route: pb.Route(runId: 9));
     final controller = RouteProbeController(client);
     addTearDown(controller.dispose);
 
@@ -151,32 +177,53 @@ void main() {
     client.pingResult.complete(true);
     await start;
 
-    client.publish(9, {
-      'mode': 'ping',
-      'target': '192.0.2.1',
-      'active': false,
-      'hops': [
-        {'status': 'echoReply', 'responder': '192.0.2.1', 'rttMs': 3.5},
-      ],
-    });
-    client.publish(11, {
-      'mode': 'ping',
-      'target': '192.0.2.2',
-      'active': false,
-      'hops': [
-        {'status': 'echoReply', 'responder': '192.0.2.2', 'rttMs': 4.5},
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 9,
+        mode: pb.Route_Mode.PING,
+        target: '192.0.2.1'.codeUnits,
+        active: false,
+        hops: [
+          pb.Hop(
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.0.2.1',
+            rttMs: 3.5,
+          ),
+        ],
+      ),
+    );
+    client.publish(
+      pb.Route(
+        runId: 11,
+        mode: pb.Route_Mode.PING,
+        target: '192.0.2.2'.codeUnits,
+        active: false,
+        hops: [
+          pb.Hop(
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.0.2.2',
+            rttMs: 4.5,
+          ),
+        ],
+      ),
+    );
     expect(controller.pingStats.sent, 0);
 
-    client.publish(12, {
-      'mode': 'ping',
-      'target': '192.0.2.1',
-      'active': false,
-      'hops': [
-        {'status': 'echoReply', 'responder': '192.0.2.1', 'rttMs': 5.5},
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 12,
+        mode: pb.Route_Mode.PING,
+        target: '192.0.2.1'.codeUnits,
+        active: false,
+        hops: [
+          pb.Hop(
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.0.2.1',
+            rttMs: 5.5,
+          ),
+        ],
+      ),
+    );
     expect(controller.pingStats.sent, 1);
     expect(controller.pingStats.last, 5.5);
   });
@@ -187,34 +234,69 @@ void main() {
     addTearDown(controller.dispose);
 
     await controller.startMtr('192.0.2.1');
-    client.publish(1, {
-      'mode': 'mtr',
-      'target': '192.0.2.1',
-      'round': 1,
-      'hops': [
-        {
-          'ttl': 1,
-          'status': 'echoReply',
-          'responder': '192.0.2.1',
-          'rttMs': 3.5,
-        },
-      ],
-    });
-    client.publish(2, {
-      'mode': 'mtr',
-      'target': '192.0.2.1',
-      'round': 1,
-      'hops': [
-        {
-          'ttl': 1,
-          'status': 'echoReply',
-          'responder': '192.0.2.1',
-          'rttMs': 8.5,
-        },
-      ],
-    });
+    client.publish(
+      pb.Route(
+        runId: 1,
+        mode: pb.Route_Mode.MTR,
+        target: '192.0.2.1'.codeUnits,
+        active: true,
+        round: 1,
+        hops: [
+          pb.Hop(
+            ttl: 1,
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.0.2.1',
+            rttMs: 3.5,
+          ),
+        ],
+      ),
+    );
+    client.publish(
+      pb.Route(
+        runId: 1,
+        mode: pb.Route_Mode.MTR,
+        target: '192.0.2.1'.codeUnits,
+        active: true,
+        round: 1,
+        hops: [
+          pb.Hop(
+            ttl: 1,
+            status: pb.Hop_Status.ECHO_REPLY,
+            responder: '192.0.2.1',
+            rttMs: 8.5,
+          ),
+        ],
+      ),
+    );
 
     expect(controller.mtrStats[1]!.sent, 1);
     expect(controller.mtrStats[1]!.last, 3.5);
   });
+
+  test(
+    'MTR waits for terminal results and keeps the last round after Stop',
+    () async {
+      final client = _Client();
+      final controller = RouteProbeController(client);
+      addTearDown(controller.dispose);
+      await controller.startMtr('example.test');
+      expect(controller.canStopMtr, isFalse);
+      pb.Route round(int n, bool active) => pb.Route(
+        mode: pb.Route_Mode.MTR,
+        runId: 4,
+        target: 'example.test'.codeUnits,
+        round: n,
+        active: active,
+        hops: [pb.Hop(ttl: 1, status: pb.Hop_Status.TTL_EXCEEDED, rttMs: 4)],
+      );
+      client.publish(round(1, true));
+      expect(controller.canStopMtr, isTrue);
+      await controller.stopMtr();
+      expect(controller.mtrRunning, isTrue);
+      expect(controller.canStopMtr, isFalse);
+      client.publish(round(2, false));
+      expect(controller.mtrRunning, isFalse);
+      expect(controller.mtrStats[1]!.sent, 2);
+    },
+  );
 }

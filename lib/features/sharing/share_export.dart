@@ -69,7 +69,7 @@ Future<Uint8List> buildPdf({
   final font = pw.Font.ttf(
     await rootBundle.load('fonts/NotoSansMono-Regular.ttf'),
   );
-  final lines = _plainText(body).replaceFirst(title, '').trimLeft().split('\n');
+  final lines = _plainText(body).trimLeft().split('\n');
   document.addPage(
     pw.MultiPage(
       maxPages: 1000,
@@ -90,10 +90,29 @@ Future<Uint8List> buildPdf({
   return Uint8List.fromList(await document.save());
 }
 
-String _plainText(String text) => text
-    .replaceAll(RegExp(r'^#{1,6}\s*', multiLine: true), '')
-    .replaceAll('**', '')
-    .replaceAll('`', '');
+String _plainText(String text) {
+  final lines = text.split('\n');
+  if (lines.first.startsWith('# ')) lines.removeAt(0);
+  var fenced = false;
+  final content = <String>[];
+  for (final line in lines) {
+    if (line == '```text' || line == '```') {
+      fenced = !fenced;
+      continue;
+    }
+    content.add(
+      fenced
+          ? line
+          : line
+                .replaceFirst(RegExp(r'^#{1,6} '), '')
+                .replaceAllMapped(
+                  RegExp(r'\\([\\\[\]<>*_\x60|~])'),
+                  (m) => m[1]!,
+                ),
+    );
+  }
+  return content.join('\n');
+}
 
 String _safeFilename(String value) => value
     .replaceAll(RegExp(r'[\\/*?"<>|\x00-\x1f]'), '-')

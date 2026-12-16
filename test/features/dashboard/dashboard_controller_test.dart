@@ -1,6 +1,7 @@
+import 'package:ethergallop/data/ble/generated/report.pb.dart' as pb;
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
-import 'package:ethergallop/features/dashboard/connectivity_progress_controller.dart';
+import 'package:ethergallop/features/dashboard/dashboard_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Client extends EtherGallopClient {
@@ -10,6 +11,8 @@ class _Client extends EtherGallopClient {
 
   @override
   bool get connectivityActionBusy => false;
+  @override
+  bool get diagnosticsRequested => false;
 
   @override
   Future<bool> setLinkEnabled(bool enabled) async => acceptsLinkCommand;
@@ -33,15 +36,29 @@ class _Client extends EtherGallopClient {
 }
 
 void main() {
+  testWidgets('capture notifications and route changes do not rebuild Status', (
+    tester,
+  ) async {
+    final client = _Client();
+    final controller = DashboardController(client);
+    addTearDown(controller.dispose);
+    var updates = 0;
+    controller.addListener(() => updates++);
+    client.notifyListeners();
+    client.publish(EtherGallopReport(route: pb.Route(runId: 1)));
+    expect(updates, 0);
+    client.publish(EtherGallopReport(connection: pb.Connection(enabled: true)));
+    expect(updates, 1);
+  });
+
   testWidgets('link enable clears progress on rejection or no carrier', (
     tester,
   ) async {
     final client = _Client()
-      ..reportValue = const EtherGallopReport(
-        revision: 1,
-        data: {'linkUp': false, 'ipv4Configured': false},
+      ..reportValue = EtherGallopReport(
+        connection: pb.Connection(enabled: false, linkUp: false, linkId: 0),
       );
-    final controller = ConnectivityProgressController(client);
+    final controller = DashboardController(client);
     addTearDown(controller.dispose);
 
     client.acceptsLinkCommand = false;
@@ -52,6 +69,9 @@ void main() {
     await controller.setLinkEnabled(true);
     expect(controller.pending, isTrue);
     expect(controller.waitingForCarrier, isTrue);
+    client.publish(EtherGallopReport(connection: pb.Connection(enabled: true)));
+    expect(controller.pending, isFalse);
+    expect(controller.waitingForCarrier, isFalse);
     await tester.pump(const Duration(seconds: 8));
     expect(controller.pending, isFalse);
     expect(controller.waitingForCarrier, isFalse);
@@ -61,7 +81,7 @@ void main() {
     tester,
   ) async {
     final client = _Client();
-    final controller = ConnectivityProgressController(client);
+    final controller = DashboardController(client);
     addTearDown(controller.dispose);
 
     expect(controller.pending, isTrue);
@@ -69,28 +89,26 @@ void main() {
     expect(controller.pending, isFalse);
 
     client.publish(
-      const EtherGallopReport(
-        revision: 1,
-        data: {'linkUp': false, 'ipv4Configured': false},
+      EtherGallopReport(
+        connection: pb.Connection(enabled: false, linkUp: false, linkId: 0),
       ),
     );
     expect(controller.pending, isFalse);
     client.publish(
-      const EtherGallopReport(
-        revision: 2,
-        data: {'linkUp': true, 'ipv4Configured': false},
+      EtherGallopReport(
+        connection: pb.Connection(enabled: true, linkUp: true, linkId: 1),
       ),
     );
     expect(controller.pending, isTrue);
 
     client.publish(
-      const EtherGallopReport(
-        revision: 3,
-        data: {
-          'linkUp': true,
-          'ipv4Configured': true,
-          'dhcp': {'valid': true},
-        },
+      EtherGallopReport(
+        connection: pb.Connection(
+          enabled: true,
+          linkUp: true,
+          linkId: 1,
+          ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease()),
+        ),
       ),
     );
     expect(controller.pending, isFalse);

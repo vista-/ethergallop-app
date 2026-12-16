@@ -1,8 +1,10 @@
 import 'package:flutter/widgets.dart';
 
+import 'tester_panel.dart';
+
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
-import 'package:ethergallop/domain/ethergallop_report.dart';
-import 'package:ethergallop/features/dashboard/connectivity_progress_controller.dart';
+
+import 'package:ethergallop/features/dashboard/dashboard_controller.dart';
 import 'package:ethergallop/features/dashboard/dashboard_connectivity_panels.dart';
 import 'package:ethergallop/features/dashboard/dashboard_common.dart';
 import 'package:ethergallop/features/dashboard/dashboard_diagnostics_panels.dart';
@@ -20,10 +22,8 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
-  late ConnectivityProgressController _connectivityProgress;
+  late DashboardController _controller;
   final _ethernetPanelKey = GlobalKey();
-  EtherGallopReport? _lastDiagnosticsReport;
-  bool _linkWasUp = false;
   bool _diagnosticsExpanded = false;
   bool _lldpExpanded = false;
 
@@ -37,39 +37,19 @@ class _DashboardPageState extends State<DashboardPage> {
   void didUpdateWidget(covariant DashboardPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.client != widget.client) {
-      oldWidget.client.removeListener(_rememberDiagnostics);
-      _connectivityProgress.dispose();
-      _linkWasUp = false;
+      _controller.dispose();
+
       _listenToClient();
     }
   }
 
   void _listenToClient() {
-    widget.client.addListener(_rememberDiagnostics);
-    _connectivityProgress = ConnectivityProgressController(widget.client);
-    _rememberDiagnostics();
-  }
-
-  void _rememberDiagnostics() {
-    final report = widget.client.report;
-    if (report == null || !report.linkUp) {
-      _linkWasUp = false;
-      return;
-    }
-    // Keep the last pass on unplug, then start fresh on the next port.
-    if (!_linkWasUp) _lastDiagnosticsReport = null;
-    _linkWasUp = true;
-    final diagnostics = report.ipv4Diagnostics;
-    if (diagnostics != null &&
-        (report.version == 1 || diagnostics['state'] == 'complete')) {
-      _lastDiagnosticsReport = report;
-    }
+    _controller = DashboardController(widget.client);
   }
 
   @override
   void dispose() {
-    widget.client.removeListener(_rememberDiagnostics);
-    _connectivityProgress.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
@@ -80,7 +60,7 @@ class _DashboardPageState extends State<DashboardPage> {
       bottom: false,
 
       child: AnimatedBuilder(
-        animation: _connectivityProgress,
+        animation: _controller,
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final report = widget.client.report;
@@ -89,14 +69,13 @@ class _DashboardPageState extends State<DashboardPage> {
               key: _ethernetPanelKey,
               client: widget.client,
               report: report,
-              connectivityReportPending: _connectivityProgress.pending,
-              waitingForCarrier: _connectivityProgress.waitingForCarrier,
-              onSetLinkEnabled: _connectivityProgress.setLinkEnabled,
+              connectivityReportPending: _controller.pending,
+              waitingForCarrier: _controller.waitingForCarrier,
+              onSetLinkEnabled: _controller.setLinkEnabled,
             );
             final diagnostics = DiagnosticsPanel(
               client: widget.client,
               report: report,
-              lastDiagnosticsReport: _lastDiagnosticsReport,
               expanded: _diagnosticsExpanded,
               onToggle: () =>
                   setState(() => _diagnosticsExpanded = !_diagnosticsExpanded),

@@ -1,3 +1,5 @@
+import 'package:ethergallop/domain/ptp.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,25 +17,22 @@ void main() {
     expect(formatPtpClock(null, Duration.zero), '—');
   });
 
-  testWidgets('same-time notifications run; scheduled refresh freezes', (
+  testWidgets('unrelated notifications run, repeated PTP anchor freezes', (
     tester,
   ) async {
     final client = _Client(_report('estimating', true));
     await tester.pumpWidget(
       MaterialApp(home: PtpPage(client: client, isActive: true)),
     );
-    client.refresh(_report('estimating', true), scheduled: false);
+    client.refresh(client.report!);
     await tester.pump();
     expect(find.text('Estimated PTP timescale time'), findsOneWidget);
 
-    client.refresh(_report('estimating', true), scheduled: true);
+    client.refresh(_report('estimating', true));
     await tester.pump();
     expect(find.text('Last PTP timescale estimate'), findsOneWidget);
 
-    client.refresh(
-      _report('estimating', true, timeNs: '1790000001123456789'),
-      scheduled: false,
-    );
+    client.refresh(_report('estimating', true, timeNs: '1790000001123456789'));
     await tester.pump();
     expect(find.text('Estimated PTP timescale time'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -70,28 +69,13 @@ class _Client extends EtherGallopClient {
   _Client(this._report);
 
   EtherGallopReport? _report;
-  int _generation = 1;
-  int _failureGeneration = 0;
-  bool _scheduled = false;
-
-  void refresh(EtherGallopReport value, {required bool scheduled}) {
+  void refresh(EtherGallopReport value) {
     _report = value;
-    _scheduled = scheduled;
-    _generation++;
     notifyListeners();
   }
 
   @override
   EtherGallopReport? get report => _report;
-
-  @override
-  int get reportRefreshGeneration => _generation;
-
-  @override
-  int get reportRefreshFailureGeneration => _failureGeneration;
-
-  @override
-  bool get lastReportWasScheduledRefresh => _scheduled;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -102,42 +86,10 @@ EtherGallopReport _report(
   bool valid, {
   String timeNs = '1790000000123456789',
 }) => EtherGallopReport(
-  revision: 1,
-  data: {
-    'linkUp': true,
-    'ipv4Configured': true,
-    'ptp': {
-      'state': state,
-      'statusCode': 0,
-      'detected': true,
-      'sampleValid': valid,
-      'masterValid': true,
-      'gmValid': true,
-      'observedBest': true,
-      'offsetValid': valid,
-      'delayValid': valid,
-      'rateValid': false,
-      'ptpTimeValid': true,
-      'announceValid': false,
-      'localId': '001122fffe334455',
-      'masterId': 'aabbccfffe667788',
-      'gmId': 'aabbccfffe667788',
-      'masterPortNumber': 1,
-      'domain': 0,
-      'transportSpecific': 0,
-      'profile': 'default',
-      'lastRxAgeMs': 120,
-      'offsetNs': 2300,
-      'pathDelayNs': 84000,
-      'ratePpb': null,
-      'localPtpTimeNs': timeNs,
-      'syncCount': 40,
-      'followUpCount': 40,
-      'delayReqCount': 8,
-      'delayRespCount': 8,
-      'announceCount': 3,
-      'announce': null,
-      'timestampMode': 'software/receive-task',
-    },
-  },
+  ptp: Ptp(
+    state: state == 'stale' ? Ptp_State.STALE : Ptp_State.ESTIMATING,
+    sampleValid: valid,
+    offsetNs: Int64(2300),
+    localPtpTimeNs: Int64.parseInt(timeNs),
+  ),
 );

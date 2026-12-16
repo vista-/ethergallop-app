@@ -45,7 +45,7 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   static const _tabTransitionDuration = Duration(milliseconds: 260);
   late final EtherGallopClient _client;
   late final RouteProbeController _routeController;
@@ -53,6 +53,7 @@ class _MyAppState extends State<MyApp> {
   late final ShareController _shareController;
   late final PageController _pageController;
   int _tabIndex = 0;
+  static const _tabs = ['Status', 'Route', 'Capture', 'PTP'];
 
   void _selectTab(int index) {
     if (index == _tabIndex || index < 0 || index > 3) return;
@@ -74,15 +75,22 @@ class _MyAppState extends State<MyApp> {
       routeReport: () => _routeController.cliReport,
     );
     _pageController = PageController();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_client.initialize());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_client.refreshReports());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
     _routeController.dispose();
     _captureController.dispose();
-    _client.dispose();
+    if (widget.client == null) _client.dispose();
     super.dispose();
   }
 
@@ -93,6 +101,30 @@ class _MyAppState extends State<MyApp> {
     }
     return _buildCupertinoApp();
   }
+
+  Widget _pages() => PageView(
+    controller: _pageController,
+    onPageChanged: (index) {
+      if (index != _tabIndex) setState(() => _tabIndex = index);
+    },
+    children: [
+      _KeepAlivePage(child: DashboardPage(client: _client)),
+      _KeepAlivePage(child: RouteProbePage(controller: _routeController)),
+      _KeepAlivePage(
+        child: CapturePage(
+          client: _client,
+          sessionController: _captureController,
+        ),
+      ),
+      _KeepAlivePage(
+        child: PtpPage(
+          client: _client,
+          isActive: _tabIndex == 3,
+          elapsedSinceReport: widget.ptpElapsedSinceReport,
+        ),
+      ),
+    ],
+  );
 
   Widget _buildCupertinoApp() {
     return CupertinoApp(
@@ -122,33 +154,7 @@ class _MyAppState extends State<MyApp> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Positioned.fill(
-                  child: PageView(
-                    controller: _pageController,
-                    onPageChanged: (index) {
-                      if (index != _tabIndex) setState(() => _tabIndex = index);
-                    },
-                    children: [
-                      _KeepAlivePage(child: DashboardPage(client: _client)),
-                      _KeepAlivePage(
-                        child: RouteProbePage(controller: _routeController),
-                      ),
-                      _KeepAlivePage(
-                        child: CapturePage(
-                          client: _client,
-                          sessionController: _captureController,
-                        ),
-                      ),
-                      _KeepAlivePage(
-                        child: PtpPage(
-                          client: _client,
-                          isActive: _tabIndex == 3,
-                          elapsedSinceReport: widget.ptpElapsedSinceReport,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                Positioned.fill(child: _pages()),
                 Positioned(
                   left: 21,
                   right: 21,
@@ -208,34 +214,7 @@ class _MyAppState extends State<MyApp> {
               ),
             ],
           ),
-          body: SafeArea(
-            bottom: false,
-            child: PageView(
-              controller: _pageController,
-              onPageChanged: (index) {
-                if (index != _tabIndex) setState(() => _tabIndex = index);
-              },
-              children: [
-                _KeepAlivePage(child: DashboardPage(client: _client)),
-                _KeepAlivePage(
-                  child: RouteProbePage(controller: _routeController),
-                ),
-                _KeepAlivePage(
-                  child: CapturePage(
-                    client: _client,
-                    sessionController: _captureController,
-                  ),
-                ),
-                _KeepAlivePage(
-                  child: PtpPage(
-                    client: _client,
-                    isActive: _tabIndex == 3,
-                    elapsedSinceReport: widget.ptpElapsedSinceReport,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          body: SafeArea(bottom: false, child: _pages()),
           bottomNavigationBar: BottomNavigationBar(
             currentIndex: _tabIndex,
             onTap: _selectTab,
@@ -256,7 +235,8 @@ class _MyAppState extends State<MyApp> {
 
   Future<void> _showShareOptions(BuildContext context) async {
     final activeTab = _tabIndex;
-    final tabLabel = ['Status', 'Route', 'Capture', 'PTP'][activeTab];
+    final tabLabel = _tabs[activeTab];
+
     final nameController = TextEditingController();
     final action = await CNBottomSheet.showModalPopup<String>(
       context: context,
@@ -298,57 +278,13 @@ class _MyAppState extends State<MyApp> {
     final requestedName = nameController.text.trim();
     nameController.dispose();
     if (!context.mounted || action == null) return;
-    final title = _shareController.reportTitle(tabLabel, requestedName);
-    final selectedAction = switch (action) {
-      'markdown' => ShareAction.markdown,
-      'pdf' => ShareAction.pdf,
-      'pcap' => ShareAction.pcap,
-      _ => null,
-    };
-    if (selectedAction == null) return;
-    try {
-      final copied = await _shareController.performAction(
-        action: selectedAction,
-        tabIndex: activeTab,
-        title: title,
-        sharePositionOrigin: () => _shareOrigin(context),
-      );
-      if (copied && context.mounted) {
-        showCupertinoDialog<void>(
-          context: context,
-          builder: (context) => CupertinoAlertDialog(
-            content: const Text('Markdown copied to clipboard.'),
-            actions: [
-              CupertinoDialogAction(
-                child: const Text('OK'),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-        );
-      }
-    } catch (error) {
-      if (context.mounted) {
-        showCupertinoDialog<void>(
-          context: context,
-          builder: (context) => CupertinoAlertDialog(
-            title: const Text('Could not share report'),
-            content: Text('$error'),
-            actions: [
-              CupertinoDialogAction(
-                child: const Text('OK'),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-        );
-      }
-    }
+    await _share(context, activeTab, action, requestedName);
   }
 
   Future<void> _showMaterialShareOptions(BuildContext context) async {
     final activeTab = _tabIndex;
-    final tabLabel = ['Status', 'Route', 'Capture', 'PTP'][activeTab];
+    final tabLabel = _tabs[activeTab];
+
     var requestedName = '';
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -408,6 +344,16 @@ class _MyAppState extends State<MyApp> {
       ),
     );
     if (!context.mounted || action == null) return;
+    await _share(context, activeTab, action, requestedName);
+  }
+
+  Future<void> _share(
+    BuildContext context,
+    int activeTab,
+    String action,
+    String requestedName,
+  ) async {
+    final tabLabel = _tabs[activeTab];
     final title = _shareController.reportTitle(tabLabel, requestedName);
     final selectedAction = switch (action) {
       'markdown' => ShareAction.markdown,
@@ -424,35 +370,49 @@ class _MyAppState extends State<MyApp> {
         sharePositionOrigin: () => _shareOrigin(context),
       );
       if (copied && context.mounted) {
-        showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            content: const Text('Markdown copied to clipboard.'),
-            actions: [
-              TextButton(
-                child: const Text('OK'),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-        );
+        await _shareMessage(context, 'Markdown copied to clipboard.');
       }
     } catch (error) {
       if (context.mounted) {
-        showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Could not share report'),
-            content: Text('$error'),
-            actions: [
-              TextButton(
-                child: const Text('OK'),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-        );
+        await _shareMessage(context, '$error', title: 'Could not share report');
       }
+    }
+  }
+
+  Future<void> _shareMessage(
+    BuildContext context,
+    String message, {
+    String? title,
+  }) async {
+    final heading = title == null ? null : Text(title);
+    if ((widget.platform ?? defaultTargetPlatform) == TargetPlatform.android) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: heading,
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    } else {
+      await showCupertinoDialog<void>(
+        context: context,
+        builder: (context) => CupertinoAlertDialog(
+          title: heading,
+          content: Text(message),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
     }
   }
 

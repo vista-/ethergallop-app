@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:ethergallop/domain/capture.dart';
 
 /// Stores capture rows and keeps counters across reassembly resets.
@@ -5,7 +7,9 @@ class CaptureStore {
   /// Maximum number of records retained by the store.
   static const maximumRecords = 2000;
 
-  final List<CaptureRecord> _records = [];
+  final _records = ListQueue<CaptureRecord>();
+  List<CaptureRecord>? _snapshot;
+  int epoch = 0;
   final CaptureReassembler reassembler = CaptureReassembler();
   String? _deviceId;
   int? _firstTimestampUs;
@@ -16,7 +20,7 @@ class CaptureStore {
   int _recordGapsBase = 0;
 
   /// Returns a read-only snapshot of stored records.
-  List<CaptureRecord> get records => List.unmodifiable(_records);
+  List<CaptureRecord> get records => _snapshot ??= List.unmodifiable(_records);
 
   /// Timestamp of the first record added since the last row clear.
   int? get firstTimestampUs => _firstTimestampUs;
@@ -41,34 +45,30 @@ class CaptureStore {
   /// Clears rows only when they belong to a different connected device.
   void connectDevice(String id) {
     if (_deviceId != null && _deviceId != id) {
-      _records.clear();
-      _firstTimestampUs = null;
-      _evicted = 0;
-      _deviceId = null;
+      clear(deviceId: id);
+      resetForStart();
     }
   }
 
   /// Clears rows when a newly started capture reports a different session.
-  void startReportedSession(String id) {
-    _records.clear();
-    _firstTimestampUs = null;
-    _evicted = 0;
-    _deviceId = id;
-  }
+  void startReportedSession(String id) => clear(deviceId: id);
 
   /// Adds one record and evicts the oldest row when the store is full.
   void add(CaptureRecord record, {required String? deviceId}) {
     _deviceId ??= deviceId;
     _firstTimestampUs ??= record.timestampUs;
     if (_records.length == maximumRecords) {
-      _records.removeAt(0);
+      _records.removeFirst();
       _evicted++;
     }
+    _snapshot = null;
     _records.add(record);
   }
 
   /// Clears rows and records the device that owns the next capture session.
   void clear({required String? deviceId}) {
+    epoch++;
+    _snapshot = null;
     _records.clear();
     _firstTimestampUs = null;
     _evicted = 0;

@@ -154,17 +154,16 @@ class CaptureFilter {
             (p.sourcePort == port || p.destinationPort == port);
       }
       final ipv6 = field.startsWith('ipv6.');
-      if ('/'.allMatches(expected).length > 1) {
+      final parts = expected.split('/');
+      if (parts.length > 2) {
         throw const FormatException('Invalid CIDR address');
       }
-      final address = expected.split('/').first;
+      final address = parts.first;
       final parsed = InternetAddress.tryParse(address);
       if (parsed == null || (parsed.type == InternetAddressType.IPv6) != ipv6) {
         throw FormatException('Invalid address for $field: $expected');
       }
-      final prefixText = expected.contains('/')
-          ? expected.split('/').last
-          : null;
+      final prefixText = parts.length == 2 ? parts.last : null;
       final prefix = prefixText == null
           ? parsed.rawAddress.length * 8
           : int.tryParse(prefixText);

@@ -1,3 +1,5 @@
+import '../../domain/ethergallop_report.dart';
+
 import 'package:flutter/services.dart';
 
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
@@ -20,10 +22,10 @@ class ShareController {
 
   /// Builds a title and adds a timestamp and available LLDP details.
   String reportTitle(String tab, String requestedName, {DateTime? at}) {
-    final lldp = client.report?.section('lldp');
-    final remote = lldp?['systemName'];
-    final port = lldp?['portDescription'] ?? lldp?['portId'];
-    final base = requestedName.isEmpty ? tab : requestedName;
+    final lldp = client.report?.lldp;
+    final remote = lldp == null ? null : observedText(lldp.systemName);
+    final port = lldp == null ? null : observedText(lldp.portDescription);
+    final base = requestedName.trim().isEmpty ? tab : requestedName.trim();
     final suffix =
         remote is String &&
             remote.isNotEmpty &&
@@ -34,12 +36,11 @@ class ShareController {
     final date = at ?? DateTime.now();
     final daytime =
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}-${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}:${date.second.toString().padLeft(2, '0')}';
-    return '$base$suffix-$daytime';
+    return '$base$suffix-$daytime'.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ');
   }
 
   /// Builds Markdown for the selected feature tab.
   String markdown({required int tabIndex, required String title}) {
-    final routeText = routeReport();
     return switch (tabIndex) {
       0 => statusMarkdown(
         title: title,
@@ -47,12 +48,14 @@ class ShareController {
         status: client.status,
         deviceName: client.deviceName,
       ),
-      1 =>
-        '# $title\n\n${routeText.isEmpty ? 'No route probe results.' : '```text\n$routeText\n```'}',
+      1 => _routeMarkdown(title, routeReport()),
       2 => captureMarkdown(title: title, records: client.captureRecords),
       _ => ptpMarkdown(title: title, report: client.report),
     };
   }
+
+  String _routeMarkdown(String title, String text) =>
+      '# ${markdownField(title)}\n\n${text.isEmpty ? 'No route probe results.' : '```text\n$text\n```'}';
 
   /// Runs [action]. Returns true when it copies Markdown to the clipboard.
   Future<bool> performAction({

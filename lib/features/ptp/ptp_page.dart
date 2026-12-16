@@ -29,7 +29,7 @@ class PtpPage extends StatefulWidget {
   State<PtpPage> createState() => _PtpPageState();
 }
 
-class _PtpPageState extends State<PtpPage> {
+class _PtpPageState extends State<PtpPage> with WidgetsBindingObserver {
   Timer? _timer;
   Stopwatch? _elapsed;
   Stopwatch? _ageElapsed;
@@ -37,18 +37,21 @@ class _PtpPageState extends State<PtpPage> {
   BigInt? _frozenNs;
   BigInt? _lastValidSnapshotNs;
   int? _ageBaseMs;
-  int _reportGeneration = 0;
-  int _failureGeneration = 0;
   bool _clockRunning = false;
-
-  PtpSnapshot? get _snapshot => PtpSnapshot.fromReport(widget.client.report);
+  Ptp? _snapshot;
+  void _sync() {
+    final next = widget.client.report?.ptp;
+    if (identical(_snapshot, next)) return;
+    if (next?.addressId != _snapshot?.addressId) _acceptSnapshot(null);
+    _snapshot = next;
+    _acceptSnapshot(next);
+  }
 
   @override
   void initState() {
     super.initState();
-    _reportGeneration = widget.client.reportRefreshGeneration;
-    _failureGeneration = widget.client.reportRefreshFailureGeneration;
-    _acceptSnapshot(_snapshot);
+    WidgetsBinding.instance.addObserver(this);
+    _sync();
     widget.client.addListener(_onClientChanged);
     _startTimer();
   }
@@ -58,46 +61,35 @@ class _PtpPageState extends State<PtpPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.client != widget.client) {
       oldWidget.client.removeListener(_onClientChanged);
-      _stopClock();
-      _reportGeneration = widget.client.reportRefreshGeneration;
-      _failureGeneration = widget.client.reportRefreshFailureGeneration;
+      _snapshot = null;
+      _acceptSnapshot(null);
       widget.client.addListener(_onClientChanged);
-      _acceptSnapshot(_snapshot);
+      _sync();
     }
     if (oldWidget.isActive != widget.isActive) _startTimer();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && _clockRunning) {
+      setState(_stopClock);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     widget.client.removeListener(_onClientChanged);
     super.dispose();
   }
 
   void _onClientChanged() {
-    final reportGeneration = widget.client.reportRefreshGeneration;
-    final failureGeneration = widget.client.reportRefreshFailureGeneration;
-    var changed = false;
-    if (failureGeneration != _failureGeneration) {
-      _failureGeneration = failureGeneration;
-      _stopClock();
-      changed = true;
-    }
-    if (reportGeneration != _reportGeneration) {
-      _reportGeneration = reportGeneration;
-      _acceptSnapshot(_snapshot);
-      changed = true;
-    } else if (widget.client.report == null) {
-      _stopClock();
-      _clockBaseNs = null;
-      _frozenNs = null;
-      _lastValidSnapshotNs = null;
-      changed = true;
-    }
-    if (changed && mounted) setState(() {});
+    if (identical(_snapshot, widget.client.report?.ptp)) return;
+    setState(_sync);
   }
 
-  void _acceptSnapshot(PtpSnapshot? snapshot) {
+  void _acceptSnapshot(Ptp? snapshot) {
     if (snapshot == null) {
       _ageElapsed?.stop();
       _ageElapsed = null;
@@ -110,19 +102,17 @@ class _PtpPageState extends State<PtpPage> {
     }
     _ageBaseMs = snapshot.lastRxAgeMs;
     _ageElapsed = Stopwatch()..start();
-    if (!_hasCurrentSample(snapshot) ||
-        snapshot.ptpTimeValid != true ||
-        snapshot.localPtpTimeNs == null) {
+    if (!snapshot.current || snapshot.anchor == null) {
       _stopClock();
       return;
     }
     final previousTime = _lastValidSnapshotNs;
-    _lastValidSnapshotNs = snapshot.localPtpTimeNs;
-    if (previousTime != null && snapshot.localPtpTimeNs == previousTime) {
-      if (widget.client.lastReportWasScheduledRefresh) _stopClock();
+    _lastValidSnapshotNs = snapshot.anchor;
+    if (previousTime != null && snapshot.anchor == previousTime) {
+      _stopClock();
       return;
     }
-    _clockBaseNs = snapshot.localPtpTimeNs;
+    _clockBaseNs = snapshot.anchor;
     _frozenNs = null;
     _elapsed = Stopwatch()..start();
     _clockRunning = true;
@@ -137,14 +127,10 @@ class _PtpPageState extends State<PtpPage> {
 
   void _startTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(
-      widget.isActive
-          ? const Duration(milliseconds: 100)
-          : const Duration(seconds: 1),
-      (_) {
-        if (mounted && (_clockRunning || _ageBaseMs != null)) setState(() {});
-      },
-    );
+    if (!widget.isActive) return;
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (mounted && (_clockRunning || _ageBaseMs != null)) setState(() {});
+    });
   }
 
   BigInt? get _currentPtpNs {
@@ -195,7 +181,7 @@ class _PtpPageState extends State<PtpPage> {
     );
   }
 
-  Widget _summaryPanel(BuildContext context, PtpSnapshot? value) {
+  Widget _summaryPanel(BuildContext context, Ptp? value) {
     if (value == null) {
       return const DashboardPanel(
         title: 'PTP observation',
@@ -208,10 +194,10 @@ class _PtpPageState extends State<PtpPage> {
         ),
       );
     }
-    final stale = value.state == 'stale';
-    final error = value.state == 'error';
+    final stale = value.state == Ptp_State.STALE;
+    final error = value.state == Ptp_State.ERROR;
     final currentClock = _hasCurrentSample(value) && _clockRunning;
-    final ageMs = value.lastRxAgeMs == null || _ageBaseMs == null
+    final ageMs = _ageBaseMs == null
         ? null
         : _ageBaseMs! +
               (widget.elapsedSinceReport?.call().inMilliseconds ??
@@ -249,17 +235,18 @@ class _PtpPageState extends State<PtpPage> {
             value: _text(value.detected),
           ),
           DashboardDataRow(label: 'Last receive age', value: age),
-          if (value.state == 'error')
+          if (value.state == Ptp_State.ERROR)
             DashboardDataRow(
               label: 'Status code',
-              value: value.statusCode?.toString() ?? '—',
+              value: value.statusCode.toString(),
               valueColor: dashboardErrorColor(context),
             ),
           if (value.observedBest == true)
             DashboardEmptyDetail(
               text: 'Observed best candidate. This is a partial BMCA result.',
             ),
-          if (value.state == 'masterObserved' && value.observedBest != true)
+          if (value.state == Ptp_State.MASTER_OBSERVED &&
+              value.observedBest != true)
             const DashboardEmptyDetail(
               text:
                   'A master was observed. This is not a protocol SLAVE state.',
@@ -269,7 +256,7 @@ class _PtpPageState extends State<PtpPage> {
           const DashboardEmptyDetail(
             text: 'Software timestamps limit the accuracy of these estimates.',
           ),
-          if (!_clockRunning && value.ptpTimeValid == true)
+          if (!_clockRunning && value.hasLocalPtpTimeNs())
             const DashboardEmptyDetail(
               text: 'Clock advance stopped. This is the last estimate.',
             ),
@@ -278,63 +265,61 @@ class _PtpPageState extends State<PtpPage> {
     );
   }
 
-  Widget _identityPanel(PtpSnapshot value) => DashboardPanel(
+  Widget _identityPanel(Ptp value) => DashboardPanel(
     title: 'Observed clocks',
     symbol: 'network',
     child: Column(
       children: [
-        DashboardDataRow(label: 'Local identity', value: value.localId ?? '—'),
+        DashboardDataRow(
+          label: 'Local identity',
+          value: clockId(value.localId),
+        ),
         DashboardDataRow(
           label: 'Selected master',
-          value: value.masterValid == true ? value.masterId ?? '—' : '—',
+          value: value.hasMasterId() ? clockId(value.masterId) : '—',
         ),
         DashboardDataRow(
           label: 'Master port',
-          value: value.masterValid == true
-              ? value.masterPortNumber?.toString() ?? '—'
-              : '—',
+          value: value.hasMasterId() ? value.masterPortNumber.toString() : '—',
         ),
         DashboardDataRow(
           label: 'Grandmaster',
-          value: value.gmValid == true ? value.gmId ?? '—' : '—',
+          value: value.hasGmId() ? clockId(value.gmId) : '—',
         ),
-        DashboardDataRow(
-          label: 'Domain',
-          value: value.domain?.toString() ?? '—',
-        ),
+        DashboardDataRow(label: 'Domain', value: value.domain.toString()),
         DashboardDataRow(
           label: 'Transport specific',
-          value: value.transportSpecific?.toString() ?? '—',
+          value: value.transportSpecific.toString(),
         ),
-        DashboardDataRow(label: 'Profile', value: value.profile ?? '—'),
+        DashboardDataRow(label: 'Profile', value: value.profile),
         DashboardDataRow(
           label: 'Timestamp mode',
-          value: value.timestampMode ?? '—',
+          value: dashboardText(value.timestampMode),
         ),
       ],
     ),
   );
 
-  Widget _measurementPanel(PtpSnapshot value) => DashboardPanel(
+  Widget _measurementPanel(Ptp value) => DashboardPanel(
     title: 'Software estimates',
     symbol: 'gauge.open.with.lines.needle.67percent.and.arrowtriangle',
     child: Column(
       children: [
         DashboardDataRow(
           label: 'Offset residual',
-          value: _hasCurrentSample(value) && value.offsetValid == true
-              ? _numberWithUnit(value.offsetNs, 'ns')
+          value: _hasCurrentSample(value) && value.hasOffsetNs()
+              ? _numberWithUnit(value.offsetNs.toInt(), 'ns')
               : '—',
         ),
         DashboardDataRow(
           label: 'Path delay',
-          value: _hasCurrentSample(value) && value.delayValid == true
-              ? _numberWithUnit(value.pathDelayNs, 'ns')
+          value: _hasCurrentSample(value) && value.hasPathDelayNs()
+              ? _numberWithUnit(value.pathDelayNs.toInt(), 'ns')
               : '—',
         ),
         DashboardDataRow(
           label: 'Frequency rate',
-          value: _hasCurrentSample(value) && value.rateValid == true
+          value: _hasCurrentSample(value) && value.hasRatePpb()
               ? _numberWithUnit(value.ratePpb, 'ppb')
               : '—',
         ),
@@ -345,8 +330,8 @@ class _PtpPageState extends State<PtpPage> {
     ),
   );
 
-  Widget _announcePanel(PtpSnapshot value) {
-    final a = value.announceValid == true ? value.announce : null;
+  Widget _announcePanel(Ptp value) {
+    final a = value.hasAnnounce() ? value.announce : null;
     return DashboardPanel(
       title: 'Announce dataset',
       symbol: 'info.circle',
@@ -399,7 +384,7 @@ class _PtpPageState extends State<PtpPage> {
     );
   }
 
-  Widget _counterPanel(PtpSnapshot value) => DashboardPanel(
+  Widget _counterPanel(Ptp value) => DashboardPanel(
     title: 'Message counters',
     symbol: 'number',
     child: Column(
@@ -416,42 +401,22 @@ class _PtpPageState extends State<PtpPage> {
     ),
   );
 
-  String _stateLabel(PtpSnapshot value) => switch (value.state) {
-    'listening' => 'Listening for PTP traffic',
-    'masterObserved' => 'Master observed',
-    'syncSeen' => 'Sync observed',
-    'estimating' => 'Estimating from PTP traffic',
-    'stale' => 'Stale observation',
-    'error' => 'PTP error',
+  String _stateLabel(Ptp value) => switch (value.state) {
+    Ptp_State.LISTENING => 'Listening for PTP traffic',
+    Ptp_State.MASTER_OBSERVED => 'Master observed',
+    Ptp_State.SYNC_SEEN => 'Sync observed',
+    Ptp_State.ESTIMATING => 'Estimating from PTP traffic',
+    Ptp_State.STALE => 'Stale observation',
+    Ptp_State.ERROR => 'PTP error',
     _ => 'PTP state unavailable',
   };
 
   String _numberWithUnit(num? number, String unit) =>
       number == null ? '—' : '${number.toString()} $unit';
 
-  bool _hasCurrentSample(PtpSnapshot value) =>
-      value.sampleValid == true &&
-      value.state != 'stale' &&
-      value.state != 'error';
+  bool _hasCurrentSample(Ptp value) => value.current && _clockRunning;
 
   String _text(Object? value) => value?.toString() ?? '—';
-}
-
-/// Formats an estimated PTP time as a time of day with tenths of a second.
-///
-/// Add [elapsed] to the snapshot anchor. The result stays on the PTP
-/// timescale and does not apply a UTC offset.
-String formatPtpClock(BigInt? anchorNs, Duration elapsed) {
-  if (anchorNs == null) return '—';
-  final nowNs = anchorNs + BigInt.from(elapsed.inMicroseconds * 1000);
-  final tenths = nowNs ~/ BigInt.from(100000000);
-  final secondOfDay = ((tenths ~/ BigInt.from(10)) % BigInt.from(86400))
-      .toInt();
-  final hours = (secondOfDay ~/ 3600).toString().padLeft(2, '0');
-  final minutes = ((secondOfDay % 3600) ~/ 60).toString().padLeft(2, '0');
-  final seconds = (secondOfDay % 60).toString().padLeft(2, '0');
-  final fraction = (tenths % BigInt.from(10)).toString();
-  return '$hours:$minutes:$seconds.$fraction';
 }
 
 class _PtpClock extends StatelessWidget {

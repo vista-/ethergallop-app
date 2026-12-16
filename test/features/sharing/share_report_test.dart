@@ -1,3 +1,8 @@
+import 'package:fixnum/fixnum.dart';
+import 'package:ethergallop/data/ble/generated/report.pb.dart' as pb;
+
+import '../../fixtures/reports.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,19 +12,41 @@ import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/features/sharing/share_report.dart';
 
 void main() {
-  test('status report includes connection and all report sections', () {
+  test('untrusted tester text cannot inject headings or links', () {
+    final text = statusMarkdown(
+      title: 'Test\n## Forged',
+      status: DeviceStatus.connected,
+      report: EtherGallopReport(
+        lldp: pb.Neighbor(systemName: 'switch\n[link](url)'.codeUnits),
+      ),
+    );
+    expect(text, isNot(contains('\n## Forged')));
+    expect(text, contains(r'switch \[link\](url)'));
+  });
+
+  test('Status includes pending IPv4 and complete IPv6 and never renders failed values', () {
+    final v4 = completeFamily(11, 2)
+      ..state = pb.Family_State.PENDING
+      ..pmtud = pb.PathMtu(
+        state: pb.TestState.FAILED,
+        reason: pb.Reason.IO,
+        error: -17,
+        pmtu: 1400,
+      )
+      ..externalIp = pb.ExternalIp(
+        state: pb.TestState.WAITING,
+        address: 'bad'.codeUnits,
+      );
     final report = EtherGallopReport(
-      revision: 1,
-      data: {
-        'linkUp': true,
-        'ipv4Configured': true,
-        'dhcp': {'valid': true, 'ip': '192.0.2.4'},
-        'netdiag': {
-          'captivePortal': false,
-          'externalIp': {'ipv6': '2001:0DB8:0:0:0:0:0:1'},
-        },
-        'lldp': {'systemName': 'switch-a'},
-      },
+      connection: pb.Connection(
+        enabled: true,
+        linkUp: true,
+        ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease(ip: '192.0.2.4')),
+        ipv6: pb.Ipv6(addressId: 12, prefixLength: 0, address: '2001:db8::4'),
+      ),
+      ipv4: v4,
+      ipv6: completeFamily(12, 1, ipv6: true),
+      lldp: pb.Neighbor(systemName: 'switch-a'.codeUnits),
     );
     final text = statusMarkdown(
       title: 'Tester status',
@@ -27,56 +54,35 @@ void main() {
       status: DeviceStatus.connected,
       deviceName: 'Lab',
     );
-    expect(text, contains('# Tester status'));
-    expect(text, contains('Status: connected'));
-    expect(text, contains('Link: Up'));
-    expect(text, contains('Address: 192.0.2.4'));
-    expect(text, contains('Captive portal: false'));
-    expect(text, contains('ipv6: 2001:db8::1'));
-    expect(text, contains('System name: switch-a'));
+    for (final value in [
+      '# Tester status',
+      'Status: connected',
+      'Link: Up',
+      'Address: 192.0.2.4',
+      'System name: switch-a',
+      'IPv4 — In progress',
+      'IPv6 — Complete',
+      'External IP: 2001:db8::1',
+      '2001:db8::4/0',
+      'Not detected',
+      'External IP: Waiting',
+      'Failed (I/O) (-17)',
+    ]) {
+      expect(text, contains(value));
+    }
+    expect(text, isNot(contains('1400')));
+    expect(text, isNot(contains('bad')));
   });
-
-  test('version 2 status uses IPv4 sections and hides failed measurements', () {
-    final report = EtherGallopReport(
-      revision: 1,
-      version: 2,
-      data: {
-        'connection': {
-          'linkUp': true,
-          'ipv4': {
-            'configured': true,
-            'dhcp': {'valid': true, 'ip': '192.0.2.9'},
-          },
-          'ipv6': {'configured': false},
-        },
-        'netdiag': {
-          'uptimeS': 12,
-          'ipv4': {
-            'state': 'complete',
-            'externalIp': {'ran': true, 'ok': false, 'address': '198.51.100.4'},
-            'pmtud': {'ran': true, 'ok': false, 'pmtu': 1400},
-            'pingGateway': {'ran': false, 'rttAvgMs': 0},
-          },
-          'ipv6': {
-            'externalIp': {'ran': true, 'ok': true, 'address': '2001:db8::1'},
-          },
-        },
-      },
+  test('Status reports no current data explicitly', () {
+    expect(
+      statusMarkdown(
+        title: 'Empty',
+        report: null,
+        status: DeviceStatus.disconnected,
+      ),
+      contains('No tester report available.'),
     );
-
-    final text = statusMarkdown(
-      title: 'Tester status',
-      report: report,
-      status: DeviceStatus.connected,
-    );
-    expect(text, contains('Address: 192.0.2.9'));
-    expect(text, contains('Uptime at pass (s): 12'));
-    expect(text, contains('Gateway ping: Not run'));
-    expect(text, isNot(contains('198.51.100.4')));
-    expect(text, isNot(contains('2001:db8::1')));
-    expect(text, isNot(contains('pmtu: 1400')));
   });
-
   test('capture report has packet structure and tolerates short frames', () {
     final text = captureMarkdown(
       title: 'Capture',
@@ -99,41 +105,32 @@ void main() {
 
   test('PTP share includes visible fields and respects validity flags', () {
     final report = EtherGallopReport(
-      revision: 2,
-      data: {
-        'linkUp': true,
-        'ipv4Configured': true,
-        'ptp': {
-          'state': 'estimating',
-          'statusCode': 0,
-          'sampleValid': true,
-          'masterValid': true,
-          'gmValid': false,
-          'observedBest': true,
-          'offsetValid': true,
-          'delayValid': false,
-          'rateValid': true,
-          'ptpTimeValid': true,
-          'announceValid': true,
-          'localId': '001122fffe334455',
-          'masterId': 'aabbccfffe667788',
-          'gmId': null,
-          'masterPortNumber': 1,
-          'domain': 0,
-          'profile': 'default',
-          'lastRxAgeMs': 120,
-          'offsetNs': 2300,
-          'pathDelayNs': null,
-          'ratePpb': 3.0,
-          'localPtpTimeNs': '1790000000123456789',
-          'syncCount': 40,
-          'followUpCount': 40,
-          'delayReqCount': 8,
-          'delayRespCount': 8,
-          'announceCount': 3,
-          'announce': {'clockClass': 248, 'stepsRemoved': 0},
-        },
-      },
+      connection: pb.Connection(
+        enabled: true,
+        linkUp: true,
+        linkId: 1,
+        ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease()),
+      ),
+      ptp: pb.Ptp(
+        state: pb.Ptp_State.ESTIMATING,
+        statusCode: 0,
+        sampleValid: true,
+        observedBest: true,
+        localId: [0, 17, 34, 255, 254, 51, 68, 85],
+        masterId: [170, 187, 204, 255, 254, 102, 119, 136],
+        masterPortNumber: 1,
+        domain: 0,
+        lastRxAgeMs: 120,
+        offsetNs: Int64(2300),
+        ratePpb: 3,
+        localPtpTimeNs: Int64(1790000000123456789),
+        syncCount: 40,
+        followUpCount: 40,
+        delayReqCount: 8,
+        delayRespCount: 8,
+        announceCount: 3,
+        announce: pb.Announce(clockClass: 248, stepsRemoved: 0),
+      ),
     );
     final text = ptpMarkdown(title: 'PTP', report: report);
     expect(text, contains('State: estimating'));
@@ -152,32 +149,27 @@ void main() {
 
   test('PTP export marks stale data and malformed or missing fields', () {
     final report = EtherGallopReport(
-      revision: 3,
-      data: {
-        'linkUp': true,
-        'ipv4Configured': true,
-        'ptp': {
-          'state': 'stale',
-          'sampleValid': true,
-          'masterValid': true,
-          'gmValid': true,
-          'offsetValid': true,
-          'delayValid': true,
-          'rateValid': true,
-          'ptpTimeValid': true,
-          'localId': '001122FFFE334455',
-          'masterId': 'not-an-id',
-          'gmId': 'AABBCCFFFE667788',
-          'offsetNs': 12,
-          'pathDelayNs': 13,
-          'ratePpb': 14,
-          'localPtpTimeNs': '1790000000123456789',
-        },
-      },
+      connection: pb.Connection(
+        enabled: true,
+        linkUp: true,
+        linkId: 1,
+        ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease()),
+      ),
+      ptp: pb.Ptp(
+        state: pb.Ptp_State.STALE,
+        sampleValid: true,
+        localId: [],
+        masterId: [],
+        gmId: [],
+        offsetNs: Int64(12),
+        pathDelayNs: Int64(13),
+        ratePpb: 14,
+        localPtpTimeNs: Int64(1790000000123456789),
+      ),
     );
     final text = ptpMarkdown(title: 'PTP', report: report);
     expect(text, contains('This is the last observation. It is stale.'));
-    expect(text, contains('Receive age: —'));
+    expect(text, contains('Receive age: 0 ms'));
     expect(text, contains('Local identity: —'));
     expect(text, contains('Selected master: —'));
     expect(text, contains('Grandmaster: —'));
@@ -189,18 +181,18 @@ void main() {
     'PTP error export reports code and does not claim current measurements',
     () {
       final report = EtherGallopReport(
-        revision: 4,
-        data: {
-          'linkUp': true,
-          'ipv4Configured': true,
-          'ptp': {
-            'state': 'error',
-            'statusCode': 7,
-            'sampleValid': true,
-            'offsetValid': true,
-            'offsetNs': 100,
-          },
-        },
+        connection: pb.Connection(
+          enabled: true,
+          linkUp: true,
+          linkId: 1,
+          ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease()),
+        ),
+        ptp: pb.Ptp(
+          state: pb.Ptp_State.ERROR,
+          statusCode: 7,
+          sampleValid: true,
+          offsetNs: Int64(100),
+        ),
       );
       final text = ptpMarkdown(title: 'PTP', report: report);
       expect(text, contains('Measurements may not be current.'));

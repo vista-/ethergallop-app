@@ -4,11 +4,12 @@ import 'package:flutter/foundation.dart';
 
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 
-/// Tracks the bounded wait for the tester's connectivity report.
-class ConnectivityProgressController extends ChangeNotifier {
+/// Watches Status sections and tracks the bounded wait for IP configuration.
+class DashboardController extends ChangeNotifier {
   /// Creates a progress controller for [client].
-  ConnectivityProgressController(this.client) {
+  DashboardController(this.client) {
     client.addListener(_onClientChanged);
+    _last = _visibleState;
     _updateProgress();
   }
 
@@ -60,7 +61,27 @@ class ConnectivityProgressController extends ChangeNotifier {
     super.dispose();
   }
 
+  // Capture traffic, PTP ticks and route rounds do not affect these panels.
+  late Record _last;
+  Record get _visibleState {
+    final report = client.report;
+    return (
+      client.status,
+      client.errorMessage,
+      client.connectivityActionBusy,
+      client.diagnosticsRequested,
+      report?.connection,
+      report?.ipv4,
+      report?.ipv6,
+      report?.options,
+      report?.lldp,
+    );
+  }
+
   void _onClientChanged() {
+    final next = _visibleState;
+    if (next == _last) return;
+    _last = next;
     _updateProgress();
     notifyListeners();
   }
@@ -74,11 +95,19 @@ class ConnectivityProgressController extends ChangeNotifier {
       _initialProgressStarted = false;
       _cancelTimer();
       _previousLinkUp = report?.linkUp;
-      if (report != null) _hasSeenReport = true;
+      if (report?.connection != null) _hasSeenReport = true;
+      return;
+    }
+    if (waitingForCarrier &&
+        report?.connection?.enabled == true &&
+        report?.linkUp == false) {
+      _linkEnableRequest = null;
+      _pending = false;
+      _cancelTimer();
       return;
     }
     if (waitingForCarrier && report?.linkUp != true) return;
-    if (report == null) {
+    if (report == null || report.connection == null) {
       if (!_initialProgressStarted) {
         _initialProgressStarted = true;
         _pending = true;
@@ -93,7 +122,7 @@ class ConnectivityProgressController extends ChangeNotifier {
     }
     final carrierArrived = waitingForCarrier;
     _linkEnableRequest = null;
-    if (report.ipv4Configured || report.ipv4Dhcp?['valid'] == true) {
+    if (report.ipv4Configured || report.ipv6Configured) {
       _pending = false;
       _cancelTimer();
     } else if (carrierArrived || (_hasSeenReport && _previousLinkUp == false)) {

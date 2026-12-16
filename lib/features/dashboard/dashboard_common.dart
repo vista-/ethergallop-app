@@ -4,6 +4,8 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'package:ethergallop/domain/ipv6_format.dart';
 
+const dashboardAmberActionColor = Color(0xFFB45309);
+
 /// Returns true when the dashboard runs on Android.
 bool dashboardUsesMaterial(BuildContext context) =>
     material.Theme.of(context).platform == TargetPlatform.android &&
@@ -135,14 +137,14 @@ class DashboardActionButton extends StatelessWidget {
         ? CupertinoButton.filled(
             onPressed: onPressed,
             padding: padding,
-            minSize: minSize,
+            minimumSize: minSize == null ? null : Size.square(minSize!),
             borderRadius: BorderRadius.zero,
             child: child,
           )
         : CupertinoButton(
             onPressed: onPressed,
             padding: padding,
-            minSize: minSize,
+            minimumSize: minSize == null ? null : Size.square(minSize!),
             borderRadius: color == null ? null : BorderRadius.zero,
             color: color,
             child: child,
@@ -154,6 +156,7 @@ class DashboardActionButton extends StatelessWidget {
 class DashboardPanel extends StatelessWidget {
   /// Creates a panel with an optional title, summary, and footer.
   const DashboardPanel({
+    super.key,
     this.title,
     this.symbol,
     this.summary,
@@ -347,6 +350,7 @@ class _DashboardSectionIcon extends StatelessWidget {
 class DashboardDataRow extends StatelessWidget {
   /// Creates a row that shows [label] and [value].
   const DashboardDataRow({
+    super.key,
     required this.label,
     required this.value,
     this.valueColor,
@@ -394,7 +398,7 @@ class DashboardDataRow extends StatelessWidget {
 /// Clips a dashboard button to the app panel shape.
 class DashboardButtonClip extends StatelessWidget {
   /// Creates a clipped button with [child].
-  const DashboardButtonClip({required this.child});
+  const DashboardButtonClip({super.key, required this.child});
 
   /// Button content to clip.
   final Widget child;
@@ -411,7 +415,7 @@ class DashboardButtonClip extends StatelessWidget {
 /// Shows muted text when dashboard details are empty.
 class DashboardEmptyDetail extends StatelessWidget {
   /// Creates an empty detail message with [text].
-  const DashboardEmptyDetail({required this.text});
+  const DashboardEmptyDetail({super.key, required this.text});
 
   /// Message to show.
   final String text;

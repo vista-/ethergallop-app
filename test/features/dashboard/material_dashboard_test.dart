@@ -1,8 +1,10 @@
+import '../../fixtures/reports.dart';
+
+import 'package:ethergallop/data/ble/generated/report.pb.dart' as pb;
+import 'package:ethergallop/features/dashboard/tester_panel.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:ethergallop/features/dashboard/dashboard_page.dart';
-import 'package:ethergallop/features/dashboard/dashboard_connectivity_panels.dart';
 import 'package:ethergallop/features/dashboard/dashboard_common.dart';
-import 'package:ethergallop/features/dashboard/dashboard_diagnostics_panels.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:flutter/cupertino.dart';
@@ -17,27 +19,24 @@ void main() {
   ) async {
     final client = _FakeEtherGallopClient()
       ..connected = true
-      ..currentReport = const EtherGallopReport(
-        version: 2,
-        revision: 1,
-        data: {
-          'connection': {
-            'linkUp': true,
-            'ipv4': {'configured': false, 'dhcp': null},
-            'ipv6': {
-              'configured': true,
-              'address': '2001:0db8:0:0:0:0:0:10',
-              'linkLocalAddress': 'fe80::10',
-              'router': 'fe80::1',
-              'routerLifetimeS': 1800,
-              'raSeen': true,
-              'raManaged': false,
-              'raOther': true,
-              'dhcp6Enabled': true,
-              'dnsMain': '2001:db8::53',
-            },
-          },
-        },
+      ..currentReport = EtherGallopReport(
+        connection: pb.Connection(
+          enabled: true,
+          linkUp: true,
+          linkId: 1,
+          ipv6: pb.Ipv6(
+            addressId: 12,
+            address: '2001:0db8:0:0:0:0:0:10',
+            linkLocalAddress: 'fe80::10',
+            router: 'fe80::1',
+            routerLifetimeS: 1800,
+            raSeen: true,
+            raManaged: false,
+            raOther: true,
+            dhcp6Enabled: true,
+            dnsMain: '2001:db8::53',
+          ),
+        ),
       );
     addTearDown(client.dispose);
     await tester.pumpWidget(
@@ -89,16 +88,13 @@ void main() {
     expect(ipv4Detail, findsOneWidget);
     expect(ipv6Detail, findsOneWidget);
 
-    client.currentReport = const EtherGallopReport(
-      version: 2,
-      revision: 2,
-      data: {
-        'connection': {
-          'linkUp': false,
-          'ipv4': {'configured': false, 'dhcp': null},
-          'ipv6': {'configured': false, 'address': ''},
-        },
-      },
+    client.currentReport = EtherGallopReport(
+      connection: pb.Connection(
+        enabled: false,
+        linkUp: false,
+        linkId: 0,
+        ipv6: pb.Ipv6(addressId: 0, address: ''),
+      ),
     );
     client.notifyListeners();
     await tester.pump();
@@ -107,134 +103,64 @@ void main() {
     expect(find.text('SLAAC IP'), findsOneWidget);
   });
 
-  testWidgets('diagnostics retain results until the next Ethernet link', (
+  testWidgets('diagnostics show each current pass and clear on link loss', (
     tester,
   ) async {
     final client = _FakeEtherGallopClient()..connected = true;
+    addTearDown(client.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(platform: TargetPlatform.android),
         home: DashboardPage(client: client),
       ),
     );
-    addTearDown(client.dispose);
-    var revision = 0;
-    Future<void> publish({
-      bool linkUp = true,
-      String? state,
-      double rttMs = 5,
-      bool tcpFailed = true,
-    }) async {
-      client.currentReport = EtherGallopReport(
-        version: 2,
-        revision: ++revision,
-        data: {
-          'connection': {
-            'linkUp': linkUp,
-            'ipv4': {'configured': state != null},
-            'ipv6': {'configured': false},
-          },
-          'netdiag': state == null
-              ? null
-              : {
-                  'uptimeS': revision,
-                  'ipv4': {
-                    'state': state,
-                    'pingGateway': {
-                      'ran': true,
-                      'sent': 1,
-                      'received': 1,
-                      'rttAvgMs': rttMs,
-                    },
-                    'tcpGoogle80': {'ran': true, 'ok': !tcpFailed},
-                    'externalIp': {
-                      'ran': true,
-                      'ok': true,
-                      'address': '192.0.2.9',
-                    },
-                    'pmtud': {'ran': true, 'ok': false, 'pmtu': 1400},
-                  },
-                  'ipv6': {
-                    'state': 'complete',
-                    'externalIp': {
-                      'ran': true,
-                      'ok': true,
-                      'address': '2001:db8::1',
-                    },
-                  },
-                },
-        },
-      );
-      client.notifyListeners();
-      await tester.pump();
-    }
-
-    final panel = find.byType(DiagnosticsPanel);
     final button = find.widgetWithText(FilledButton, 'Run diagnostics');
     final spinner = find.descendant(
       of: button,
       matching: find.byType(CircularProgressIndicator),
     );
-    final blankValues = find.descendant(of: panel, matching: find.text('—'));
-    final failed = find.descendant(of: panel, matching: find.text('Failed'));
+    Future<void> publish(pb.Family? v4, pb.Family? v6) async {
+      client.currentReport = EtherGallopReport(
+        connection: pb.Connection(
+          enabled: true,
+          linkUp: v4 != null,
+          linkId: v4 == null ? 0 : 1,
+          ipv4: pb.Ipv4(addressId: v4?.addressId),
+          ipv6: pb.Ipv6(addressId: v6?.addressId),
+        ),
+        ipv4: v4,
+        ipv6: v6,
+      );
+      client.notifyListeners();
+      await tester.pump();
+    }
 
-    await publish(linkUp: false);
-    expect(blankValues, findsNWidgets(6));
-    expect(failed, findsNothing);
-    final idleButtonTop = tester.getTopLeft(button).dy;
-
-    await publish(state: 'pending', rttMs: 99);
-    expect(blankValues, findsNWidgets(6));
-    expect(failed, findsNothing);
+    final v6 = completeFamily(2, 3, ipv6: true);
+    await publish(completeFamily(1, 1), v6);
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+    final partial = completeFamily(1, 2)
+      ..state = pb.Family_State.PENDING
+      ..pingGateway.rttAvgMs = 99
+      ..tcpGoogle80 = pb.Tcp(state: pb.TestState.RUNNING)
+      ..pmtud = pb.PathMtu(state: pb.TestState.FAILED, pmtu: 1400);
+    await publish(partial, v6);
+    expect(find.text('99.0 ms'), findsOneWidget);
+    expect(find.text('In progress'), findsOneWidget);
+    expect(find.text('Complete'), findsOneWidget);
     expect(spinner, findsOneWidget);
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
-    expect(tester.getTopLeft(button).dy, idleButtonTop);
-
-    await publish(state: 'complete');
-    expect(find.text('5.0 ms'), findsOneWidget);
-    expect(failed, findsOneWidget);
-    expect(spinner, findsNothing);
-    final completedButtonTop = tester.getTopLeft(button).dy;
-
-    await publish(state: 'pending', rttMs: 99);
-    expect(find.text('5.0 ms'), findsOneWidget);
-    expect(find.text('99.0 ms'), findsNothing);
-    expect(failed, findsOneWidget);
-    expect(spinner, findsOneWidget);
-    expect(tester.getTopLeft(button).dy, completedButtonTop);
-
-    await publish(state: 'complete', rttMs: 8, tcpFailed: false);
-    expect(find.text('5.0 ms'), findsNothing);
-    expect(find.text('8.0 ms'), findsOneWidget);
-    expect(failed, findsNothing);
-
-    await publish(linkUp: false);
-    expect(find.text('8.0 ms'), findsOneWidget);
-    expect(tester.widget<FilledButton>(button).onPressed, isNull);
-
-    await publish();
-    expect(find.text('8.0 ms'), findsNothing);
-    expect(blankValues, findsNWidgets(6));
-    expect(failed, findsNothing);
-    expect(tester.widget<FilledButton>(button).onPressed, isNull);
-
-    await publish(state: 'complete', rttMs: 12);
-    expect(find.text('12.0 ms'), findsOneWidget);
     await tester.tap(find.text('IP diagnostics'));
-    await tester.pumpAndSettle();
-    expect(find.text('IPv4 192.0.2.9'), findsOneWidget);
-    expect(find.textContaining('2001:db8::1'), findsNothing);
-    expect(find.text('1400 bytes'), findsNothing);
-
-    client.connected = false;
-    client.currentReport = null;
-    client.notifyListeners();
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump();
-    expect(find.text('IPv4 192.0.2.9'), findsOneWidget);
+    expect(find.text('2001:db8::1'), findsOneWidget);
+    expect(find.text('192.0.2.1'), findsOneWidget);
+    expect(find.text('1400 bytes'), findsNothing);
+    await publish(null, null);
+    expect(find.text('99.0 ms'), findsNothing);
+    expect(find.text('2001:db8::1'), findsNothing);
     expect(spinner, findsNothing);
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
   });
-
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets('OTA controls fit a narrow ${platform.name} dashboard', (
       tester,
@@ -244,10 +170,8 @@ void main() {
       const version = 'v0.67.123-abc123456789';
       final client = _FakeEtherGallopClient()
         ..connected = true
-        ..currentReport = const EtherGallopReport(
-          version: 1,
-          revision: 1,
-          data: {'firmwareVersion': version},
+        ..currentReport = EtherGallopReport(
+          identity: pb.Identity(firmwareVersion: version),
         )
         ..otaIsSupported = true
         ..otaIsBusy = true

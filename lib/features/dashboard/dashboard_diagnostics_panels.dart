@@ -1,3 +1,7 @@
+import 'package:ethergallop/domain/ipv6_format.dart';
+
+import '../../data/ble/generated/report.pb.dart' as pb;
+
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -10,9 +14,9 @@ import 'package:ethergallop/domain/ethergallop_report.dart';
 class DiagnosticsPanel extends StatelessWidget {
   /// Creates a diagnostics panel for [client] and [report].
   const DiagnosticsPanel({
+    super.key,
     required this.client,
     required this.report,
-    required this.lastDiagnosticsReport,
     required this.expanded,
     required this.onToggle,
   });
@@ -23,9 +27,6 @@ class DiagnosticsPanel extends StatelessWidget {
   /// Latest tester report, if one is ready.
   final EtherGallopReport? report;
 
-  /// Completed IPv4 results shown until a new pass or Ethernet link replaces them.
-  final EtherGallopReport? lastDiagnosticsReport;
-
   /// True when the detail section is open.
   final bool expanded;
 
@@ -34,19 +35,16 @@ class DiagnosticsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final family = report?.version == 2 ? report?.ipv4Diagnostics : null;
-    final state = family?['state'];
     final connected = client.status == DeviceStatus.connected;
     final busy =
         connected &&
-        report?.linkUp == true &&
-        (state == 'pending' || client.diagnosticsRequested);
-    final diagnostics = lastDiagnosticsReport?.ipv4Diagnostics;
-    final emptyDetail = DashboardEmptyDetail(
-      text: state == 'notApplicable'
-          ? 'IPv4 diagnostics unavailable.'
-          : 'No diagnostics report yet.',
-    );
+        (client.diagnosticsRequested ||
+            report?.ipv4?.state == pb.Family_State.PENDING ||
+            report?.ipv6?.state == pb.Family_State.PENDING);
+    final families = [
+      (name: 'IPv4', family: report?.ipv4),
+      (name: 'IPv6', family: report?.ipv6),
+    ];
     return DashboardPanel(
       title: 'IP diagnostics',
       symbol: 'gauge.open.with.lines.needle.67percent.and.arrowtriangle',
@@ -54,16 +52,29 @@ class DiagnosticsPanel extends StatelessWidget {
       onToggle: onToggle,
       summary: Column(
         children: [
-          _PingSummaryRow(
-            label: 'Gateway ping',
-            ping: diagnostics?['pingGateway'],
-          ),
-          _PingSummaryRow(
-            label: '1.1.1.1 ping',
-            ping: diagnostics?['ping1111'],
-          ),
-          _TcpSummary(result: diagnostics?['tcpGoogle80']),
-          _StunSummary(result: diagnostics?['stun']),
+          for (final entry in families) ...[
+            DashboardDataRow(
+              label: '${entry.name} tests',
+              value: familyStatus(entry.family),
+            ),
+            if (entry.family case final f?
+                when f.state != pb.Family_State.NOT_APPLICABLE) ...[
+              _PingSummaryRow(label: 'Gateway ping', ping: f.pingGateway),
+              _PingSummaryRow(
+                label: entry.name == 'IPv4'
+                    ? '1.1.1.1 ping'
+                    : 'Cloudflare ping',
+                ping: f.ping1111,
+              ),
+              _TcpSummary(result: f.tcpGoogle80),
+              if (f.hasCaptivePortal())
+                DashboardDataRow(
+                  label: 'Captive portal',
+                  value: portalStatus(f.captivePortal),
+                ),
+              if (f.hasStun()) _StunSummary(result: f.stun),
+            ],
+          ],
         ],
       ),
       footer: Column(
@@ -105,45 +116,57 @@ class DiagnosticsPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (diagnostics == null) ...[
-            emptyDetail,
-          ] else ...[
-            DashboardDataRow(
-              label: 'Captive portal',
-              value: _captivePortal(diagnostics['captivePortal']),
-            ),
-            _ExternalIpRow(
-              result: diagnostics['externalIp'],
-              version2: lastDiagnosticsReport?.version == 2,
-            ),
-            _PmtudRow(result: diagnostics['pmtud']),
-            const _DetailSectionTitle(title: 'Gateway ping'),
-            _PingRow(label: 'Results', ping: diagnostics['pingGateway']),
-            const _DetailSectionTitle(title: '1.1.1.1 ping'),
-            _PingRow(label: 'Results', ping: diagnostics['ping1111']),
-            const _DetailSectionTitle(title: 'Google ping with DNS + TCP'),
-            _PingRow(label: 'Results', ping: diagnostics['pingGoogle']),
-            _TcpRow(result: diagnostics['tcpGoogle80']),
-            const _DetailSectionTitle(title: 'STUN'),
-            _StunRow(result: diagnostics['stun'], showTitle: false),
-            const _DetailSectionTitle(title: 'Pass'),
-            DashboardDataRow(
-              label: 'Uptime at pass',
-              value: dashboardDuration(
-                lastDiagnosticsReport?.diagnosticsUptimeS,
+          if (report?.ipv4 == null && report?.ipv6 == null)
+            const DashboardEmptyDetail(text: 'No diagnostics report yet.'),
+          for (final entry in families)
+            if (entry.family case final f?
+                when f.state != pb.Family_State.NOT_APPLICABLE) ...[
+              _DetailSectionTitle(title: entry.name),
+              if (f.hasStartedMs())
+                DashboardDataRow(
+                  label: 'Uptime at pass',
+                  value: '${f.startedMs} ms',
+                ),
+              DashboardDataRow(
+                label: 'External IP',
+                value: f.externalIp.state == pb.TestState.DONE
+                    ? dashboardText(
+                        formatIpv6Literal(observedText(f.externalIp.address)),
+                      )
+                    : testStatus(f.externalIp.state, f.externalIp.reason),
               ),
-            ),
-          ],
+              DashboardDataRow(
+                label: 'Path MTU',
+                value: f.pmtud.state == pb.TestState.DONE
+                    ? '${f.pmtud.pmtu} bytes'
+                    : '${testStatus(f.pmtud.state, f.pmtud.reason)}${f.pmtud.error == 0 ? '' : ' (${f.pmtud.error})'}',
+              ),
+              const _DetailSectionTitle(title: 'Gateway ping'),
+              _PingRow(label: 'Results', ping: f.pingGateway),
+              _DetailSectionTitle(
+                title: entry.name == 'IPv4'
+                    ? '1.1.1.1 ping'
+                    : 'Cloudflare ping',
+              ),
+              _PingRow(label: 'Results', ping: f.ping1111),
+              const _DetailSectionTitle(title: 'Google ping'),
+              _PingRow(label: 'Results', ping: f.pingGoogle),
+              _TcpRow(result: f.tcpGoogle80),
+              if (f.hasStun()) ...[
+                const _DetailSectionTitle(title: 'STUN'),
+                _StunRow(result: f.stun, showTitle: false),
+              ],
+            ],
         ],
       ),
     );
   }
 }
 
-/// Shows the latest LLDP neighbor details.
 class LldpPanel extends StatelessWidget {
   /// Creates an LLDP panel for [report].
   const LldpPanel({
+    super.key,
     required this.report,
     required this.expanded,
     required this.onToggle,
@@ -160,7 +183,7 @@ class LldpPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final neighbor = report?.section('lldp');
+    final neighbor = report?.lldp;
     return DashboardPanel(
       title: 'LLDP neighbor',
       symbol: 'rectangle.connected.to.line.below',
@@ -172,16 +195,16 @@ class LldpPanel extends StatelessWidget {
               children: [
                 DashboardDataRow(
                   label: 'System name',
-                  value: dashboardText(neighbor['systemName']),
+                  value: dashboardText(observedText(neighbor.systemName)),
                 ),
                 DashboardDataRow(
                   label: 'Port name',
-                  value: dashboardText(neighbor['portDescription']),
+                  value: dashboardText(observedText(neighbor.portDescription)),
                 ),
                 DashboardDataRow(
                   label: 'VLAN ID',
-                  value: neighbor['pvidPresent'] == true
-                      ? dashboardText(neighbor['pvid'])
+                  value: neighbor.hasPvid()
+                      ? dashboardText(neighbor.pvid)
                       : 'Not advertised',
                 ),
               ],
@@ -192,25 +215,27 @@ class LldpPanel extends StatelessWidget {
               children: [
                 DashboardDataRow(
                   label: 'System name',
-                  value: dashboardText(neighbor['systemName']),
+                  value: dashboardText(observedText(neighbor.systemName)),
                 ),
                 DashboardDataRow(
                   label: 'Port name',
-                  value: dashboardText(neighbor['portDescription']),
+                  value: dashboardText(observedText(neighbor.portDescription)),
                 ),
                 DashboardDataRow(
                   label: 'Description',
-                  value: dashboardText(neighbor['systemDescription']),
+                  value: dashboardText(
+                    observedText(neighbor.systemDescription),
+                  ),
                 ),
                 DashboardDataRow(
                   label: 'VLAN ID',
-                  value: neighbor['pvidPresent'] == true
-                      ? dashboardText(neighbor['pvid'])
+                  value: neighbor.hasPvid()
+                      ? dashboardText(neighbor.pvid)
                       : 'Not advertised',
                 ),
                 DashboardDataRow(
-                  label: 'Expires in',
-                  value: dashboardDuration(neighbor['ttlS']),
+                  label: 'TTL',
+                  value: dashboardDuration(neighbor.ttlS),
                 ),
               ],
             ),
@@ -222,18 +247,18 @@ class _PingRow extends StatelessWidget {
   const _PingRow({required this.label, required this.ping});
 
   final String label;
-  final dynamic ping;
+  final pb.Probes ping;
 
   @override
   Widget build(BuildContext context) {
-    if (ping is! Map<String, dynamic>) {
-      return DashboardDataRow(label: label, value: 'Not run');
+    if (ping.state != pb.TestState.DONE) {
+      return DashboardDataRow(
+        label: label,
+        value: testStatus(ping.state, ping.reason),
+      );
     }
-    if (ping['ran'] != true) {
-      return DashboardDataRow(label: label, value: 'Not run');
-    }
-    final received = _packetCount(ping['received']);
-    final sent = _packetCount(ping['sent']);
+    final received = _packetCount(ping.received);
+    final sent = _packetCount(ping.sent);
     final color = received == 0
         ? dashboardErrorColor(context)
         : received == sent && sent > 0
@@ -257,16 +282,20 @@ class _PingRow extends StatelessWidget {
             ],
           ),
           DashboardDataRow(
+            label: 'Loss',
+            value: '${ping.lossPct.toStringAsFixed(1)}%',
+          ),
+          DashboardDataRow(
             label: 'RTT average',
-            value: _milliseconds(ping['rttAvgMs']),
+            value: received > 0 ? _milliseconds(ping.rttAvgMs) : '—',
           ),
           DashboardDataRow(
             label: 'RTT range',
-            value: _rttRange(ping['rttMinMs'], ping['rttMaxMs']),
+            value: received > 0 ? _rttRange(ping.rttMinMs, ping.rttMaxMs) : '—',
           ),
           DashboardDataRow(
             label: 'Jitter',
-            value: _milliseconds(ping['jitterMs']),
+            value: received > 0 ? _milliseconds(ping.jitterMs) : '—',
           ),
         ],
       ),
@@ -277,17 +306,17 @@ class _PingRow extends StatelessWidget {
 class _TcpRow extends StatelessWidget {
   const _TcpRow({required this.result});
 
-  final dynamic result;
+  final pb.Tcp result;
 
   @override
   Widget build(BuildContext context) {
-    final ran = result is Map<String, dynamic> && result['ran'] == true;
-    final ok = ran && result['ok'] == true;
-    final label = 'Google TCP :${ran ? result['port'] ?? 80 : 80}';
+    final ran = result.state == pb.TestState.DONE;
+    final ok = ran && result.ok == true;
+    final label = 'Google TCP :${ran ? result.port : 80}';
     final value = !ran
-        ? 'Not run'
+        ? testStatus(result.state, result.reason)
         : ok
-        ? 'Success ${_milliseconds(result['connectMs'])}'
+        ? 'Success ${_milliseconds(result.connectMs)}'
         : 'Failed';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -332,12 +361,12 @@ class _TcpRow extends StatelessWidget {
 class _TcpSummary extends StatelessWidget {
   const _TcpSummary({required this.result});
 
-  final dynamic result;
+  final pb.Tcp result;
 
   @override
   Widget build(BuildContext context) {
-    final ran = result is Map<String, dynamic> && result['ran'] == true;
-    final ok = ran && result['ok'] == true;
+    final ran = result.state == pb.TestState.DONE;
+    final ok = ran && result.ok == true;
     final style = dashboardBodyTextStyle(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -353,20 +382,21 @@ class _TcpSummary extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Text(
-            !ran
-                ? '—'
-                : ok
-                ? 'Success'
-                : 'Failed',
-            maxLines: 1,
-            softWrap: false,
-            style: style.copyWith(
-              color: ran
-                  ? (ok
-                        ? dashboardSuccessColor(context)
-                        : dashboardErrorColor(context))
-                  : null,
+          Expanded(
+            child: Text(
+              !ran
+                  ? testStatus(result.state, result.reason)
+                  : ok
+                  ? 'Success'
+                  : 'Failed',
+              textAlign: TextAlign.right,
+              style: style.copyWith(
+                color: ran
+                    ? (ok
+                          ? dashboardSuccessColor(context)
+                          : dashboardErrorColor(context))
+                    : null,
+              ),
             ),
           ),
         ],
@@ -378,19 +408,19 @@ class _TcpSummary extends StatelessWidget {
 class _StunRow extends StatelessWidget {
   const _StunRow({required this.result, this.showTitle = true});
 
-  final dynamic result;
+  final pb.Probes result;
   final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
-    if (result is! Map<String, dynamic> || result['ran'] != true) {
+    if (result.state != pb.TestState.DONE) {
       return DashboardDataRow(
         label: showTitle ? 'STUN' : 'Results',
-        value: 'Not run',
+        value: testStatus(result.state, result.reason),
       );
     }
-    final received = _packetCount(result['received']);
-    final sent = _packetCount(result['sent']);
+    final received = _packetCount(result.received);
+    final sent = _packetCount(result.sent);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -401,7 +431,7 @@ class _StunRow extends StatelessWidget {
           ),
         Semantics(
           label:
-              '$received of $sent packets received; ${_percent(result['lossPct'])}% loss',
+              '$received of $sent packets received; ${_percent(result.lossPct)}% loss',
           child: ExcludeSemantics(
             child: _PacketDistributionBar(received: received, sent: sent),
           ),
@@ -409,24 +439,26 @@ class _StunRow extends StatelessWidget {
         _StunPacketsRow(
           received: received,
           sent: sent,
-          lossPct: result['lossPct'],
+          lossPct: result.lossPct,
         ),
         DashboardDataRow(
           label: 'RTT average',
-          value: _milliseconds(result['rttAvgMs']),
+          value: received > 0 ? _milliseconds(result.rttAvgMs) : '—',
         ),
         DashboardDataRow(
           label: 'RTT range',
-          value: _rttRange(result['rttMinMs'], result['rttMaxMs']),
+          value: received > 0
+              ? _rttRange(result.rttMinMs, result.rttMaxMs)
+              : '—',
         ),
         DashboardDataRow(
           label: 'Jitter',
-          value: _milliseconds(result['jitterMs']),
+          value: received > 0 ? _milliseconds(result.jitterMs) : '—',
         ),
         DashboardDataRow(
           label: 'Out of order',
           value:
-              '${_packetCount(result['outOfOrder'])} (${_percent(result['outOfOrderPct'])}%)',
+              '${_packetCount(result.outOfOrder)} (${_percent(result.outOfOrderPct)}%)',
         ),
       ],
     );
@@ -530,26 +562,27 @@ class _PingSummaryRow extends StatelessWidget {
   const _PingSummaryRow({required this.label, required this.ping});
 
   final String label;
-  final dynamic ping;
+  final pb.Probes ping;
 
   @override
   Widget build(BuildContext context) {
-    final ran = ping is Map<String, dynamic> && ping['ran'] == true;
-    final received = ran ? _packetCount(ping['received']) : 0;
-    final sent = ran ? _packetCount(ping['sent']) : 0;
-    final status = !ran
-        ? '—'
-        : received == 0
-        ? 'Failed'
-        : '$received/$sent';
-    final color = ran && received == 0
+    if (ping.state != pb.TestState.DONE) {
+      return DashboardDataRow(
+        label: label,
+        value: testStatus(ping.state, ping.reason),
+      );
+    }
+    final received = _packetCount(ping.received);
+    final sent = _packetCount(ping.sent);
+    final status = '$received/$sent';
+    final color = received == 0
         ? dashboardErrorColor(context)
-        : ran && received > 0 && received == sent
+        : received > 0 && received == sent
         ? dashboardSuccessColor(context)
-        : ran && received > 0
+        : received > 0
         ? dashboardWarningColor(context)
         : dashboardMutedColor(context);
-    final latency = ran && received > 0 ? _milliseconds(ping['rttAvgMs']) : '—';
+    final latency = received > 0 ? _milliseconds(ping.rttAvgMs) : '—';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -576,9 +609,7 @@ class _PingSummaryRow extends StatelessWidget {
               latency,
               textAlign: TextAlign.right,
               style: dashboardBodyTextStyle(context).copyWith(
-                color: ran && received > 0
-                    ? dashboardSuccessColor(context)
-                    : null,
+                color: received > 0 ? dashboardSuccessColor(context) : null,
               ),
             ),
           ),
@@ -591,13 +622,13 @@ class _PingSummaryRow extends StatelessWidget {
 class _StunSummary extends StatelessWidget {
   const _StunSummary({required this.result});
 
-  final dynamic result;
+  final pb.Probes result;
 
   @override
   Widget build(BuildContext context) {
-    final ran = result is Map<String, dynamic> && result['ran'] == true;
-    final received = ran ? _packetCount(result['received']) : 0;
-    final sent = ran ? _packetCount(result['sent']) : 0;
+    final ran = result.state == pb.TestState.DONE;
+    final received = ran ? _packetCount(result.received) : 0;
+    final sent = ran ? _packetCount(result.sent) : 0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -617,7 +648,7 @@ class _StunSummary extends StatelessWidget {
                   Expanded(
                     child: Semantics(
                       label:
-                          '$received of $sent packets received; ${_percent(result['lossPct'])}% loss',
+                          '$received of $sent packets received; ${_percent(result.lossPct)}% loss',
                       child: ExcludeSemantics(
                         child: _PacketDistributionBar(
                           received: received,
@@ -630,21 +661,22 @@ class _StunSummary extends StatelessWidget {
                   SizedBox(
                     width: 48,
                     child: Text(
-                      '${_percent(result['lossPct'])}%',
+                      '${_percent(result.lossPct)}%',
                       textAlign: TextAlign.right,
-                      style: dashboardBodyTextStyle(
-                        context,
-                      ).copyWith(color: _lossColor(context, result['lossPct'])),
+                      style: dashboardBodyTextStyle(context)
+                          .copyWith(color: _lossColor(context, result.lossPct)),
                     ),
                   ),
                 ],
               ),
             )
           else
-            Text(
-              '—',
-              style: dashboardBodyTextStyle(context)
-                  .copyWith(color: dashboardMutedColor(context)),
+            Flexible(
+              child: Text(
+                testStatus(result.state, result.reason),
+                style: dashboardBodyTextStyle(context)
+                    .copyWith(color: dashboardMutedColor(context)),
+              ),
             ),
         ],
       ),
@@ -671,59 +703,6 @@ class _DetailSectionTitle extends StatelessWidget {
   );
 }
 
-class _ExternalIpRow extends StatelessWidget {
-  const _ExternalIpRow({required this.result, required this.version2});
-
-  final dynamic result;
-  final bool version2;
-
-  @override
-  Widget build(BuildContext context) {
-    if (result is! Map<String, dynamic> || result['ran'] != true) {
-      return const DashboardDataRow(label: 'External IP', value: 'Not run');
-    }
-    if (version2) {
-      final address = dashboardText(result['address']);
-      return DashboardDataRow(
-        label: 'External IP',
-        value: result['ok'] == true && address != '—'
-            ? 'IPv4 $address'
-            : 'Unavailable',
-      );
-    }
-    final addresses = <String>[
-      if (result['ipv4Ok'] == true && dashboardText(result['ipv4']) != '—')
-        'IPv4 ${result['ipv4']}',
-      if (result['ipv6Ok'] == true && dashboardText(result['ipv6']) != '—')
-        'IPv6 ${dashboardText(result['ipv6'])}',
-    ];
-    return DashboardDataRow(
-      label: 'External IP',
-      value: addresses.isEmpty ? 'Unavailable' : addresses.join(' · '),
-    );
-  }
-}
-
-class _PmtudRow extends StatelessWidget {
-  const _PmtudRow({required this.result});
-
-  final dynamic result;
-
-  @override
-  Widget build(BuildContext context) {
-    if (result is! Map<String, dynamic> || result['ran'] != true) {
-      return const DashboardDataRow(label: 'Path MTU', value: 'Not run');
-    }
-    final pmtu = result['pmtu'];
-    return DashboardDataRow(
-      label: 'Path MTU',
-      value: result['ok'] == true && pmtu is num && pmtu > 0
-          ? '$pmtu bytes'
-          : dashboardText(result['error']),
-    );
-  }
-}
-
 String _milliseconds(dynamic value) =>
     value is num ? '${value.toStringAsFixed(1)} ms' : '—';
 
@@ -742,9 +721,3 @@ String _rttRange(dynamic min, dynamic max) => min is num && max is num
 
 int _packetCount(dynamic value) =>
     value is num ? value.toInt().clamp(0, 0x7fffffff).toInt() : 0;
-
-String _captivePortal(dynamic value) => switch (value) {
-  'detected' => 'Detected',
-  'notDetected' => 'Not detected',
-  _ => 'Unknown',
-};

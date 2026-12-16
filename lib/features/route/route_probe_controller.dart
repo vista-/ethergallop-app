@@ -1,3 +1,6 @@
+import '../../data/ble/generated/report.pb.dart' as pb;
+import '../../domain/ethergallop_report.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +12,11 @@ import 'package:ethergallop/features/route/route_probe_logic.dart';
 class RouteProbeController extends ChangeNotifier {
   /// Creates a controller for the supplied client.
   RouteProbeController(this.client) {
+    _lastRoute = client.report?.route;
+    _lastConnection = client.report?.connection;
+    _link = _lastConnection?.linkId;
+    _wasConnected = connected;
+    _lastError = client.errorMessage;
     client.addListener(_onClientChanged);
   }
 
@@ -31,7 +39,20 @@ class RouteProbeController extends ChangeNotifier {
   bool _mtrRunning = false;
   String? _pingHost;
   String? _mtrHost;
-  int? _lastPingRevision;
+  int? _previousRun;
+  int? _mtrRun;
+  int _generation = 0;
+  int? _link;
+  pb.Route? _lastRoute;
+  pb.Connection? _lastConnection;
+  bool _wasConnected = false;
+  String? _lastError;
+  bool _lost = false;
+  bool _stopping = false;
+  bool get canStopMtr => _mtrRunning && _mtrRun != null && !_stopping;
+  bool get stopping => _stopping;
+  String? error;
+
   int _lastMtrRound = -1;
   bool _disposed = false;
 
@@ -79,13 +100,16 @@ class RouteProbeController extends ChangeNotifier {
 
   /// Starts continuous ping for [host] and clears prior ping results.
   Future<void> startPing(String host) async {
+    if (!connected || _pingRunning || _mtrRunning || otherProbeActive) return;
     _pingRunning = true;
     _pingHost = host;
     _pingStats.clear();
     _pingHistory.clear();
     _pingReportHistory.clear();
     _pingReportTruncated = false;
-    _lastPingRevision = client.report?.revision;
+    _previousRun = client.report?.route?.runId;
+    _link = client.report?.connection?.linkId;
+    error = null;
     _notifyListeners();
     await _sendPing();
   }
@@ -99,23 +123,34 @@ class RouteProbeController extends ChangeNotifier {
 
   /// Starts MTR for [host] and clears prior hop results.
   Future<void> startMtr(String host) async {
+    if (!connected || _pingRunning || _mtrRunning || otherProbeActive) return;
     _mtrRunning = true;
+    _stopping = false;
+    _previousRun = client.report?.route?.runId;
+    _mtrRun = null;
+    _link = client.report?.connection?.linkId;
+    error = null;
+    final generation = ++_generation;
     _mtrHost = host;
     _mtrStats.clear();
     _lastMtrRound = -1;
     _notifyListeners();
     final accepted = await client.startMtr(host);
-    if (_disposed || accepted) return;
+    if (_disposed || accepted || generation != _generation) return;
     _mtrRunning = false;
     _notifyListeners();
   }
 
-  /// Stops MTR when the client accepts the stop command.
+  /// The tester may deliver a final round after acknowledging Stop.
   Future<void> stopMtr() async {
-    if (await client.stopRouteProbe() && !_disposed) {
-      _mtrRunning = false;
-      _notifyListeners();
-    }
+    if (!canStopMtr) return;
+    final generation = _generation;
+    _stopping = true;
+    _notifyListeners();
+    final accepted = await client.stopRouteProbe();
+    if (_disposed || generation != _generation || accepted) return;
+    _stopping = false;
+    _notifyListeners();
   }
 
   @override
@@ -126,59 +161,84 @@ class RouteProbeController extends ChangeNotifier {
   }
 
   void _onClientChanged() {
-    if (!connected) {
-      _pingRunning = false;
-      _pingRequestPending = false;
-      _pingResultReady = false;
-      _stopPingAfterResult = false;
-      _mtrRunning = false;
-    }
     final report = client.report;
-    if (report != null) {
-      final routeProbe = report.section('routeProbe');
-      // Accept one completed report per revision for the selected target.
+    final route = report?.route;
+    final link = report?.connection?.linkId;
+    final lost = report?.unavailable.contains(7) == true;
+    if (_lastError == client.errorMessage &&
+        _wasConnected == connected &&
+        identical(_lastConnection, report?.connection) &&
+        identical(route, _lastRoute) &&
+        lost == _lost) {
+      return;
+    }
+    _wasConnected = connected;
+    _lastError = client.errorMessage;
+    _lastConnection = report?.connection;
+    _lost = lost;
+    if (!connected ||
+        link != _link ||
+        lost ||
+        (_lastRoute != null && route == null)) {
+      _generation++;
+      _pingRunning = _pingRequestPending = _pingResultReady =
+          _stopPingAfterResult = _mtrRunning = _stopping = false;
+      _pingStats.clear();
+      _pingHistory.clear();
+      _pingReportHistory.clear();
+      _mtrStats.clear();
+      _mtrHost = _pingHost = null;
+      error = lost ? 'Route results unavailable.' : null;
+    }
+    _link = link;
+    if (route != null &&
+        !identical(route, _lastRoute) &&
+        route.runId != _previousRun) {
+      final target = observedText(route.target);
       if (_pingRunning &&
-          routeProbe?['mode'] == 'ping' &&
-          routeProbe?['target'] == _pingHost &&
-          routeProbe?['active'] != true &&
-          _isNewRevision(report.revision, _lastPingRevision)) {
-        _lastPingRevision = report.revision;
-        _recordPingResult(routeProbe);
+          route.mode == pb.Route_Mode.PING &&
+          target == _pingHost &&
+          !route.active) {
+        _previousRun = route.runId;
+        _recordPingResult(route);
         _pingResultReady = true;
       }
-
-      final round = routeProbe?['round'];
-      // Count each increasing round once, even if the client repeats it.
       if (_mtrRunning &&
-          routeProbe?['mode'] == 'mtr' &&
-          routeProbe?['target'] == _mtrHost &&
-          round is int &&
-          round > _lastMtrRound) {
-        _lastMtrRound = round;
-        _recordMtrRound(routeProbe);
+          route.mode == pb.Route_Mode.MTR &&
+          target == _mtrHost) {
+        _mtrRun ??= route.runId;
+        if (_mtrRun == route.runId) {
+          if (route.round > 0 &&
+              route.round > _lastMtrRound &&
+              route.hops.isNotEmpty) {
+            _lastMtrRound = route.round;
+            _recordMtrRound(route);
+          }
+          if (!route.active) _mtrRunning = _stopping = false;
+          if (route.errorCode != 0) error = 'MTR error ${route.errorCode}';
+        }
       }
     }
+    _lastRoute = route;
     _advancePing();
     _notifyListeners();
   }
 
-  void _recordPingResult(Map<String, dynamic>? routeProbe) {
-    final hops = routeProbe?['hops'];
-    final hop = hops is List && hops.isNotEmpty && hops.first is Map
-        ? Map<String, dynamic>.from(hops.first as Map)
-        : const <String, dynamic>{};
-    final success = hop['status'] == 'echoReply';
-    final rtt = success && hop['rttMs'] is num
-        ? (hop['rttMs'] as num).toDouble()
-        : null;
+  void _recordPingResult(pb.Route route) {
+    final hop = route.hops.firstOrNull;
+    final success = hop?.status == pb.Hop_Status.ECHO_REPLY;
+    final rtt = success ? hop!.rttMs : null;
+    final code = route.errorCode != 0 ? route.errorCode : hop?.errorCode ?? 0;
     _pingStats.record(rtt);
     _pingHistory.insert(
       0,
       RoutePingResult(
         number: _pingStats.sent,
         time: DateTime.now(),
-        status: success ? 'Reply' : _pingStatus(hop['status']),
-        responder: _asString(hop['responder']),
+        status: success
+            ? 'Reply'
+            : _pingStatus(hop?.status) + (code == 0 ? '' : ' ($code)'),
+        responder: hop?.responder ?? '',
         rttMs: rtt,
       ),
     );
@@ -192,27 +252,20 @@ class RouteProbeController extends ChangeNotifier {
     }
   }
 
-  void _recordMtrRound(Map<String, dynamic>? routeProbe) {
-    final hops = routeProbe?['hops'];
-    if (hops is! List) return;
-    for (final value in hops) {
-      if (value is! Map) continue;
-      final hop = Map<String, dynamic>.from(value);
-      final ttl = hop['ttl'];
-      if (ttl is! int || ttl < 1 || ttl > 128) continue;
-      final status = hop['status'];
-      final gotReply =
-          status != 'timeout' &&
-          status != 'sendError' &&
-          status != 'resolveError';
-      final rtt = gotReply && hop['rttMs'] is num
-          ? (hop['rttMs'] as num).toDouble()
-          : null;
-      _mtrStats.putIfAbsent(ttl, RouteProbeStats.new).record(rtt);
-      final responder = hop['responder'];
-      if (responder is String && responder.isNotEmpty) {
-        _mtrStats[ttl]!.responder = responder;
-      }
+  void _recordMtrRound(pb.Route route) {
+    final seen = <int>{};
+    for (final hop in route.hops) {
+      if (hop.ttl < 1 || hop.ttl > 30 || !seen.add(hop.ttl)) continue;
+      final reply = const {
+        pb.Hop_Status.ECHO_REPLY,
+        pb.Hop_Status.TTL_EXCEEDED,
+        pb.Hop_Status.DESTINATION_UNREACHABLE,
+        pb.Hop_Status.ICMP_ERROR,
+      }.contains(hop.status);
+      final stats = _mtrStats.putIfAbsent(hop.ttl, RouteProbeStats.new);
+      stats.record(reply ? hop.rttMs : null);
+      if (hop.responder.isNotEmpty) stats.responder = hop.responder;
+      if (hop.errorCode != 0) error = 'Hop ${hop.ttl} error ${hop.errorCode}';
     }
   }
 
@@ -230,8 +283,9 @@ class RouteProbeController extends ChangeNotifier {
   Future<void> _sendPing() async {
     if (!_pingRunning || _pingRequestPending || _pingHost == null) return;
     _pingRequestPending = true;
+    final generation = ++_generation;
     final accepted = await client.ping(_pingHost!);
-    if (_disposed) return;
+    if (_disposed || generation != _generation) return;
     _pingRequestPending = false;
     if (!accepted) {
       _pingRunning = false;
@@ -249,21 +303,12 @@ class RouteProbeController extends ChangeNotifier {
   }
 }
 
-bool _isNewRevision(int revision, int? previous) {
-  if (previous == null) return true;
-  // The firmware revision wraps at 32 bits. Half-range ordering rejects old reports.
-  final difference = (revision - previous) & 0xffffffff;
-  return difference > 0 && difference < 0x80000000;
-}
-
-String _asString(dynamic value) => value is String ? value : '';
-
-String _pingStatus(dynamic status) => switch (status) {
-  'timeout' => 'Request timed out',
-  'ttlExceeded' => 'TTL exceeded',
-  'destinationUnreachable' => 'Destination unreachable',
-  'resolveError' => 'DNS resolution failed',
-  'sendError' => 'Probe send failed',
-  'icmpError' => 'ICMP error',
+String _pingStatus(pb.Hop_Status? status) => switch (status) {
+  pb.Hop_Status.TIMEOUT => 'Request timed out',
+  pb.Hop_Status.TTL_EXCEEDED => 'TTL exceeded',
+  pb.Hop_Status.DESTINATION_UNREACHABLE => 'Destination unreachable',
+  pb.Hop_Status.RESOLVE_ERROR => 'DNS resolution failed',
+  pb.Hop_Status.SEND_ERROR => 'Probe send failed',
+  pb.Hop_Status.ICMP_ERROR => 'ICMP error',
   _ => 'No reply',
 };

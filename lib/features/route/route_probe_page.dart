@@ -57,10 +57,8 @@ class _RouteProbePageState extends State<RouteProbePage> {
       case _Destination.gateway:
         final report = _controller.client.report;
         final dhcp = report?.ipv4Dhcp;
-        final gateway = report?.dhcpGateway;
-        return dhcp?['valid'] == true && gateway != null && gateway.isNotEmpty
-            ? gateway
-            : null;
+        final gateway = dhcp?.gateway;
+        return gateway != null && gateway.isNotEmpty ? gateway : null;
       case _Destination.cloudflare:
         return '1.1.1.1';
       case _Destination.google:
@@ -99,6 +97,8 @@ class _RouteProbePageState extends State<RouteProbePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _destinationPicker(),
+                if (_controller.error != null)
+                  _HintText(text: _controller.error!, isError: true),
                 if (_controller.client.errorMessage != null) ...[
                   const SizedBox(height: 8),
                   _HintText(
@@ -115,7 +115,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
                               !_controller.pingRunning &&
                               !_controller.mtrRunning,
                           decoration: const InputDecoration(
-                            labelText: 'IPv4 address or DNS hostname',
+                            labelText: 'IP address or DNS hostname',
                             border: OutlineInputBorder(),
                             counterText: '',
                           ),
@@ -131,7 +131,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
                           enabled:
                               !_controller.pingRunning &&
                               !_controller.mtrRunning,
-                          placeholder: 'IPv4 address or DNS hostname',
+                          placeholder: 'IP address or DNS hostname',
                           keyboardType: TextInputType.url,
                           autocorrect: false,
                           maxLength: 253,
@@ -149,9 +149,13 @@ class _RouteProbePageState extends State<RouteProbePage> {
                 ],
                 const SizedBox(height: 12),
                 _RouteActionButton(
-                  label: _controller.mtrRunning ? 'Stop MTR' : 'Start MTR',
+                  label: _controller.mtrRunning
+                      ? (_controller.stopping ? 'Stopping…' : 'Stop MTR')
+                      : 'Start MTR',
                   onPressed: _controller.mtrRunning
-                      ? () => unawaited(_controller.stopMtr())
+                      ? (_controller.canStopMtr
+                            ? () => unawaited(_controller.stopMtr())
+                            : null)
                       : canStart && selectedHost != null
                       ? () => unawaited(_controller.startMtr(selectedHost))
                       : null,
@@ -238,7 +242,7 @@ class _RouteProbePageState extends State<RouteProbePage> {
           final largeText = MediaQuery.textScalerOf(context).scale(14) >= 17;
           if (constraints.maxWidth < 540 || largeText) {
             return DropdownButtonFormField<_Destination>(
-              value: _destination,
+              initialValue: _destination,
               isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Destination',
@@ -481,7 +485,7 @@ class _RouteActionButton extends StatelessWidget {
       child: ExcludeSemantics(
         child: CupertinoButton(
           padding: EdgeInsets.zero,
-          minSize: 48,
+          minimumSize: const Size.square(48),
           onPressed: onPressed,
           child: Container(
             constraints: const BoxConstraints(minHeight: 48),
