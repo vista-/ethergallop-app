@@ -3,6 +3,7 @@ import 'package:ethergallop/domain/tester_identity.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/app/main.dart';
+import 'package:ethergallop/features/dashboard/dashboard_common.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,45 @@ import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Android follows system brightness and keeps the selected tab', (
+    tester,
+  ) async {
+    final system = tester.binding.platformDispatcher;
+    addTearDown(system.clearPlatformBrightnessTestValue);
+    system.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(
+      MyApp(client: _FakeEtherGallopClient(), platform: TargetPlatform.android),
+    );
+    ColorScheme scheme() =>
+        Theme.of(tester.element(find.byType(BottomNavigationBar))).colorScheme;
+    expect(scheme().brightness, Brightness.light);
+    expect(
+      dashboardSuccessColor(tester.element(find.byType(BottomNavigationBar))),
+      Colors.green.shade900,
+    );
+    await tester.tap(find.text('Route'));
+    await tester.pumpAndSettle();
+
+    system.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(scheme().brightness, Brightness.dark);
+    expect(
+      dashboardSuccessColor(tester.element(find.byType(BottomNavigationBar))),
+      CupertinoColors.systemGreen.darkColor,
+    );
+    expect(scheme().surface, CupertinoColors.systemBackground.darkColor);
+    expect(
+      scheme().surfaceContainerLow,
+      CupertinoColors.secondarySystemBackground.darkColor,
+    );
+    expect(find.text('Start MTR'), findsOneWidget);
+
+    system.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+    expect(scheme().brightness, Brightness.light);
+    expect(find.text('Start MTR'), findsOneWidget);
+  });
+
   testWidgets('Android shell uses Material navigation for all feature pages', (
     tester,
   ) async {

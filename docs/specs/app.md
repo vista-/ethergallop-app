@@ -2,6 +2,10 @@
 
 EtherGallop is a phone companion for one BLE Ethernet tester at a time. The tester runs all measurements. The phone uses system DNS to [convert ping domains to addresses](identity.md#ping-domain-lookup) during editing. No account or cloud sync. There are four destinations in order, Status (initial), Route, Capture and PTP. [Visual references](../previews/README.md) define panel shapes, typography, spacing, symbols, button prominence and color hierarchy for each platform. Use the same visual language for new states.
 
+The Android launcher label is **EtherGallop**. Use the [EtherGallop silhouette](../../ios/Runner/EtherGallop.icon/Assets/EtherGallop-smooth.svg) in white on orange (`#FF8F00`) in light mode and orange on black in dark mode. Themed icons use the silhouette alone, with colors supplied by the launcher.
+
+Android follows system brightness at launch and while running. Keep the selected tab when brightness changes. Dark mode uses the iOS black background, charcoal panels and blue accents, with brighter blue and amber for contrast on Material controls. Use green for successful diagnostics, connected states and active capture in both themes. Reserve blue accents for actions and navigation.
+
 ## Navigation
 
 On iOS, keep the tab bar anchored to the screen bottom behind the software keyboard. Only the page resizes. Let the scroll view reveal the focused field. Dismissing the keyboard restores the page height and leaves the selected tab unchanged.

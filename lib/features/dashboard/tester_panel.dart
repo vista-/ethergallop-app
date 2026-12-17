@@ -325,7 +325,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
       _firmwarePickerError = null;
     });
     try {
-      final selection = await FilePicker.platform.pickFiles(
+      final selection = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: const ['bin'],
       );
@@ -336,7 +336,11 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
         );
         return;
       }
-      final path = selection.files.single.path;
+      if (selection.extension?.toLowerCase() != 'bin') {
+        setState(() => _firmwarePickerError = 'Choose a .bin firmware file.');
+        return;
+      }
+      final path = selection.path;
       if (path == null || path.isEmpty) {
         setState(() => _firmwarePickerError = 'Could not access that file.');
         return;
@@ -608,7 +612,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                           horizontal: 12,
                           vertical: 9,
                         ),
-                        color: dashboardAmberActionColor,
+                        color: dashboardAmberActionColor(context),
                         onPressed: _cancelFirmwareUpdate,
                         child: Text(
                           'Cancel',
@@ -710,7 +714,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                         key: const ValueKey('tester-save-button'),
                         padding: const EdgeInsets.symmetric(vertical: 11),
                         color: canSave
-                            ? dashboardAmberActionColor
+                            ? dashboardAmberActionColor(context)
                             : dashboardNeutralFillColor(context),
                         onPressed: canSave && !client.otaBusy ? _save : null,
                         child: _saving

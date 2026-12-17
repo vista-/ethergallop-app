@@ -2,9 +2,15 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' as material;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
+import 'package:ethergallop/app/status_colors.dart';
 import 'package:ethergallop/domain/ipv6_format.dart';
 
-const dashboardAmberActionColor = Color(0xFFB45309);
+/// Keeps amber actions legible against the button foreground.
+Color dashboardAmberActionColor(BuildContext context) =>
+    dashboardUsesMaterial(context) &&
+        material.Theme.of(context).brightness == Brightness.dark
+    ? material.Theme.of(context).colorScheme.tertiary
+    : const Color(0xFFB45309);
 
 /// Returns true when the dashboard runs on Android.
 bool dashboardUsesMaterial(BuildContext context) =>
@@ -29,7 +35,7 @@ Widget dashboardFamilyDivider(BuildContext context) =>
 /// Returns the success color for the current platform.
 Color dashboardSuccessColor(BuildContext context) =>
     dashboardUsesMaterial(context)
-    ? material.Theme.of(context).colorScheme.primary
+    ? androidSuccessColor(context)
     : CupertinoColors.systemGreen.resolveFrom(context);
 
 /// Returns the warning color for the current platform.

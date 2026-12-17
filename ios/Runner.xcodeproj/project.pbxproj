@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		F592B942699C490E93415AB1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D8BA1A3FD75845DD9F17B29F /* Assets.xcassets */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
@@ -24,6 +23,7 @@
 		BBCB953117627F8809A3EBF7 /* TesterAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C998AA7588C14A81193710E2 /* TesterAttributes.swift */; };
 		D5C29DED30D35749008BE3C9 /* EtherGallop.icon in Resources */ = {isa = PBXBuildFile; fileRef = D5C29DEC30D35749008BE3C9 /* EtherGallop.icon */; };
 		DCD3FA2D65CD735395CD84E5 /* TesterActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB4D84B95B31FDB03A5D7819 /* TesterActivity.swift */; };
+		F592B942699C490E93415AB1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D8BA1A3FD75845DD9F17B29F /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -68,7 +68,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		D8BA1A3FD75845DD9F17B29F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		26640794474628DBF7BA79F4 /* LiveStatus.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveStatus.swift; sourceTree = "<group>"; };
@@ -92,6 +91,7 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		C998AA7588C14A81193710E2 /* TesterAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TesterAttributes.swift; sourceTree = "<group>"; };
 		D5C29DEC30D35749008BE3C9 /* EtherGallop.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = EtherGallop.icon; sourceTree = "<group>"; };
+		D8BA1A3FD75845DD9F17B29F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FB4D84B95B31FDB03A5D7819 /* TesterActivity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TesterActivity.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -508,6 +508,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 0.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = horse.ip.ethergallop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -746,6 +747,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 0.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = horse.ip.ethergallop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -772,6 +774,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 0.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = horse.ip.ethergallop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";

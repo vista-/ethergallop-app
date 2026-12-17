@@ -104,7 +104,7 @@ class _EthernetPanelState extends State<EthernetPanel> {
             child: DashboardButtonClip(
               child: DashboardActionButton(
                 padding: const EdgeInsets.symmetric(vertical: 11),
-                color: dashboardAmberActionColor,
+                color: dashboardAmberActionColor(context),
                 onPressed:
                     client.status == DeviceStatus.connected &&
                         linkUp &&
@@ -154,7 +154,9 @@ class _EthernetPanelState extends State<EthernetPanel> {
                 child: Text(
                   enabled ? 'Turn Link Off' : 'Turn Link On',
                   style: TextStyle(
-                    color: dashboardActionForegroundColor(context),
+                    color: enabled
+                        ? CupertinoColors.white
+                        : dashboardActionForegroundColor(context),
                   ),
                 ),
               ),

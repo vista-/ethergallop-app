@@ -211,6 +211,27 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     return MaterialApp(
       title: 'EtherGallop',
       debugShowCheckedModeBanner: false,
+      darkTheme: ThemeData(
+        bottomNavigationBarTheme: BottomNavigationBarThemeData(
+          selectedItemColor: CupertinoColors.activeBlue.darkHighContrastColor,
+          unselectedItemColor: CupertinoColors.systemGrey.darkColor,
+        ),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: CupertinoColors.activeBlue.darkColor,
+          brightness: Brightness.dark,
+          primary: CupertinoColors.activeBlue.darkHighContrastColor,
+          onPrimary: Colors.black,
+          tertiary: CupertinoColors.systemOrange.darkColor,
+          onTertiary: Colors.black,
+          surface: CupertinoColors.systemBackground.darkColor,
+          surfaceContainerLow:
+              CupertinoColors.secondarySystemBackground.darkColor,
+          surfaceContainer: CupertinoColors.secondarySystemBackground.darkColor,
+          surfaceContainerHigh:
+              CupertinoColors.tertiarySystemBackground.darkColor,
+          surfaceContainerHighest: CupertinoColors.systemGrey4.darkColor,
+        ),
+      ),
       home: Builder(
         builder: (appContext) => Scaffold(
           appBar: AppBar(

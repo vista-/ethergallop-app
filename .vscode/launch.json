@@ -5,19 +5,37 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "ethergallop (debug mode)",
+            "name": "ethergallop iOS (debug mode)",
             "request": "launch",
             "type": "dart",
-            "flutterMode": "debug",
+            "flutterMode": "debug"
         },
         {
-            "name": "ethergallop (profile mode)",
+            "name": "ethergallop iOS (profile mode)",
             "request": "launch",
             "type": "dart",
             "flutterMode": "profile"
         },
         {
-            "name": "ethergallop (release mode)",
+            "name": "ethergallop iOS (release mode)",
+            "request": "launch",
+            "type": "dart",
+            "flutterMode": "release"
+        },
+        {
+            "name": "ethergallop Android (debug mode)",
+            "request": "launch",
+            "type": "dart",
+            "flutterMode": "debug"
+        },
+        {
+            "name": "ethergallop Android (profile mode)",
+            "request": "launch",
+            "type": "dart",
+            "flutterMode": "profile"
+        },
+        {
+            "name": "ethergallop Android (release mode)",
             "request": "launch",
             "type": "dart",
             "flutterMode": "release"

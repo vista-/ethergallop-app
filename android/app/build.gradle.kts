@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "horse.ip.ethergallop"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

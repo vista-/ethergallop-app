@@ -8,15 +8,20 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.Log
+import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.Lifecycle
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -106,10 +111,10 @@ class TesterService : Service() {
 
     private fun publish() {
         fun color(value: String?) = when (value) {
-            "ok" -> 0xff259457
-            "failed" -> 0xffe13932
+            "ok" -> 0xff30d158
+            "failed" -> 0xffff453a
             "idle" -> 0xff888888
-            else -> 0xffffb800
+            else -> 0xffffd60a
         }.toInt()
         val tint = color(status["light"])
         val logoTint = when (status["link"]) {
@@ -117,44 +122,69 @@ class TesterService : Service() {
             "Down", "Disabled" -> 0xffffffff.toInt()
             else -> tint
         }
-        val icon = when (status["light"]) {
-            "ok" -> R.drawable.horse_ok
-            "failed" -> R.drawable.horse_failed
-            "idle" -> R.drawable.horse
-            else -> R.drawable.horse_waiting
-        }
+        // System UI can override the tint with its monochrome status bar color.
+        val icon = IconCompat.createWithResource(this, R.drawable.horse).setTint(logoTint)
         val open = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val title = if ("until" in status) "Reconnecting to tester" else "EtherGallop · IPv4"
-        val summary = "Link ${status["link"]}   DHCP ${status["dhcp"]}   Ping ${status["ping"]}"
+        val link = status["link"] ?: "Checking"
+        val offline = link == "Offline"
+        val connection = if ("until" in status) "Reconnecting" else "Paused"
+        val title = if (offline) connection else null
+        val v4 = status["ipv4"].orEmpty()
+        val v6 = status["ipv6"].orEmpty()
+        val ping4 = status["ping"] ?: "—"
+        val ping6 = status["ping6"] ?: "—"
+        val summary = "Link $link   Ping IPv4 $ping4   Ping IPv6 $ping6"
         fun card(expanded: Boolean) = RemoteViews(packageName, R.layout.tester_notification).apply {
-            setTextViewText(R.id.heading, title)
-            setTextViewText(R.id.metrics, summary)
-            setInt(R.id.light, "setColorFilter", logoTint)
-            setInt(R.id.card, "setBackgroundResource",
-                if (status["light"] == "failed") R.drawable.tester_failure else 0)
-            setViewVisibility(R.id.addresses, android.view.View.GONE)
-            if (expanded && "until" !in status) {
-                val v4 = status["ipv4"].orEmpty().ifEmpty { "—" }
-                val v6 = status["ipv6"].orEmpty().ifEmpty { "—" }
-                setViewVisibility(R.id.addresses, android.view.View.VISIBLE)
-                val addresses = SpannableString("● IPv4\n$v4\n● IPv6")
+            fun pill(id: Int, family: String, configured: Boolean) {
+                setViewVisibility(id, if (offline) View.GONE else View.VISIBLE)
+                setInt(id, "setBackgroundResource",
+                    if (configured) R.drawable.configured else R.drawable.unconfigured)
+                setContentDescription(id, if (configured) "$family configured" else "$family not configured")
+            }
+            pill(R.id.ipv4Pill, "IPv4", v4.isNotEmpty())
+            pill(R.id.ipv6Pill, "IPv6", v6.isNotEmpty())
+            setViewVisibility(R.id.offline, if (offline) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.offline, connection)
+            fun metric(id: Int, label: String, value: String) {
+                val text = SpannableString("$label\n$value")
+                text.setSpan(StyleSpan(Typeface.BOLD), label.length + 1, text.length, 0)
+                setTextViewText(id, text)
+            }
+            metric(R.id.link, "Link", link)
+            metric(R.id.ping4, "Ping IPv4", ping4)
+            metric(R.id.ping6, "Ping IPv6", ping6)
+            if (expanded && Build.VERSION.SDK_INT >= 31) {
+                setViewLayoutHeight(R.id.metrics, 42f, TypedValue.COMPLEX_UNIT_DIP)
+            }
+            val result = when (status["light"]) {
+                "ok" -> "Passed"
+                "failed" -> "Failed"
+                else -> "In progress"
+            }
+            setContentDescription(R.id.link, if (link == "Up") "Link Up, $result" else "Link $link")
+            setViewVisibility(R.id.addresses, if (expanded && !offline) View.VISIBLE else View.GONE)
+            if (expanded && !offline) {
+                val addresses = SpannableString("● IPv4\n${v4.ifEmpty { "—" }}\n● IPv6")
                 val second = addresses.lastIndexOf('●')
                 addresses.setSpan(ForegroundColorSpan(tint), 0, 1, 0)
                 addresses.setSpan(ForegroundColorSpan(color(status["light6"])), second, second + 1, 0)
                 setTextViewText(R.id.addressLabels, addresses)
-                setTextViewText(R.id.ipv6Address, v6)
+                setTextViewText(R.id.ipv6Address, v6.ifEmpty { "—" })
             }
         }
         val public = NotificationCompat.Builder(this, channel)
-            .setSmallIcon(icon).setColor(logoTint).setContentTitle(title).setContentText(summary).setContentIntent(open).build()
+            .setSmallIcon(icon).setColor(logoTint).setContentTitle(title).setContentText(summary)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(card(false)).setContentIntent(open).build()
         val notification = NotificationCompat.Builder(this, channel)
             .setSmallIcon(icon).setColor(logoTint).setContentIntent(open)
             .setContentTitle(title).setContentText(summary)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(card(false)).setCustomBigContentView(card(true))
             .setShowWhen(false).setOnlyAlertOnce(true).setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public).build()
         startForeground(notificationId, notification)
     }

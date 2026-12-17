@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' as material;
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
+import 'package:ethergallop/app/status_colors.dart';
 import 'package:ethergallop/domain/capture.dart';
 import 'package:ethergallop/features/capture/capture_display_controller.dart';
 import 'package:ethergallop/features/capture/capture_session_controller.dart';
@@ -582,7 +583,7 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = _captureUsesMaterial(context)
         ? active
-              ? material.Theme.of(context).colorScheme.primary
+              ? androidSuccessColor(context)
               : material.Theme.of(context).colorScheme.onSurfaceVariant
         : (active ? CupertinoColors.systemGreen : CupertinoColors.systemGrey)
               .resolveFrom(context);

@@ -8,6 +8,7 @@ import 'package:ethergallop/features/dashboard/dashboard_common.dart';
 import 'package:ethergallop/features/dashboard/dashboard_diagnostics_panels.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -322,6 +323,38 @@ void main() {
     });
   }
 
+  testWidgets('Firmware picker forwards only a local .bin selection', (
+    tester,
+  ) async {
+    final previous = FilePickerPlatform.instance;
+    addTearDown(() => FilePickerPlatform.instance = previous);
+    final picker = _FirmwarePicker();
+    FilePickerPlatform.instance = picker;
+    final client = _FakeEtherGallopClient()
+      ..connected = true
+      ..otaIsSupported = true
+      ..currentReport = EtherGallopReport(identity: pb.Identity());
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: ConnectionPanel(client: client))),
+    );
+    await tester.tap(find.byTooltip('Expand tester details'));
+    await tester.pumpAndSettle();
+
+    Future<void> choose(String? uri) async {
+      picker.selection = uri == null ? null : _PickedFile(Uri.parse(uri));
+      await tester.tap(find.byKey(const ValueKey('firmware-update-button')));
+      await tester.pumpAndSettle();
+    }
+
+    await choose(null);
+    await choose('file:///tmp/image.txt');
+    expect(find.text('Choose a .bin firmware file.'), findsOneWidget);
+    await choose('content://provider/image.bin');
+    expect(find.text('Could not access that file.'), findsOneWidget);
+    await choose('file:///tmp/image.BIN');
+    expect(client.firmwarePaths, ['/tmp/image.BIN']);
+  });
+
   testWidgets('Update stays visible and explains when OTA is unsupported', (
     tester,
   ) async {
@@ -410,6 +443,42 @@ void main() {
   });
 }
 
+final class _PickedFile extends PlatformFile {
+  _PickedFile(this.uri);
+
+  @override
+  final Uri uri;
+
+  @override
+  String get name => uri.pathSegments.last;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FirmwarePicker extends FilePickerPlatform {
+  PlatformFile? selection;
+
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    expect(type, FileType.custom);
+    expect(allowedExtensions, ['bin']);
+    return selection;
+  }
+}
+
 class _FakeEtherGallopClient extends Fake
     with ChangeNotifier
     implements EtherGallopClient {
@@ -454,8 +523,10 @@ class _FakeEtherGallopClient extends Fake
   @override
   String? get otaMessage => otaStatusMessage;
 
+  final firmwarePaths = <String>[];
+
   @override
-  Future<void> startFirmwareUpdate(String path) async {}
+  Future<void> startFirmwareUpdate(String path) async => firmwarePaths.add(path);
 
   @override
   Future<void> cancelFirmwareUpdate() async {

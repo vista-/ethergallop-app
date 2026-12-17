@@ -1,0 +1,77 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "ethergallop iOS (debug mode)",
+            "args": [
+                "build",
+                "ios",
+                "--debug"
+            ],
+            "type": "process",
+            "command": "flutter",
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "ethergallop iOS (profile mode)",
+            "args": [
+                "build",
+                "ios",
+                "--profile"
+            ],
+            "type": "process",
+            "command": "flutter",
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "ethergallop iOS (release mode)",
+            "args": [
+                "build",
+                "ios",
+                "--release"
+            ],
+            "type": "process",
+            "command": "flutter",
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "ethergallop Android (debug mode)",
+            "args": [
+                "build",
+                "apk",
+                "--debug"
+            ],
+            "type": "process",
+            "command": "flutter",
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "ethergallop Android (profile mode)",
+            "args": [
+                "build",
+                "apk",
+                "--profile"
+            ],
+            "type": "process",
+            "command": "flutter",
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "ethergallop Android (release mode)",
+            "args": [
+                "build",
+                "apk",
+                "--release"
+            ],
+            "type": "process",
+            "command": "flutter",
+            "group": "build",
+            "problemMatcher": []
+        }
+    ]
+}
