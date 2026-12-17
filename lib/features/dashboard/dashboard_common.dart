@@ -364,6 +364,7 @@ class DashboardDataRow extends StatelessWidget {
     required this.value,
     this.isHeading = false,
     this.keepValueTogether = false,
+    this.ipv6Address = false,
     this.valueColor,
   });
 
@@ -379,6 +380,9 @@ class DashboardDataRow extends StatelessWidget {
   /// Move the value below its label before wrapping it.
   final bool keepValueTogether;
 
+  /// Use smaller type for IPv6 literals in address fields.
+  final bool ipv6Address;
+
   /// Optional color for [value].
   final Color? valueColor;
 
@@ -391,15 +395,19 @@ class DashboardDataRow extends StatelessWidget {
           ? style.copyWith(fontWeight: FontWeight.w600)
           : style.copyWith(color: dashboardMutedColor(context)),
     );
+    final isIpv6 = ipv6Address && value.contains(':');
     final detail = Text(
       value,
       textAlign: TextAlign.right,
-      style: style.copyWith(color: valueColor),
+      style: style.copyWith(
+        color: valueColor,
+        fontSize: isIpv6 ? (style.fontSize ?? 14) - 1 : null,
+      ),
     );
     const gap = 12.0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: keepValueTogether
+      child: keepValueTogether || ipv6Address
           ? LayoutBuilder(
               builder: (context, constraints) {
                 double width(Text text) => TextPainter.computeWidth(
@@ -410,7 +418,11 @@ class DashboardDataRow extends StatelessWidget {
                 if (width(title) + gap + width(detail) > constraints.maxWidth) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [title, detail],
+                    children: [
+                      title,
+                      if (isIpv6) const SizedBox(height: 4),
+                      detail,
+                    ],
                   );
                 }
                 return Row(

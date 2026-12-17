@@ -42,14 +42,19 @@ Map<String, String> liveStatus(
   final address = up && report!.ipv6Configured
       ? InternetAddress.tryParse(c.ipv6.address)
       : null;
+  final prefix4 = report?.ipv4PrefixLength;
+  final prefix6 = c?.ipv6.hasPrefixLength() == true
+      ? c!.ipv6.prefixLength
+      : null;
   final v4 =
       ip?.type == InternetAddressType.IPv4 && ip != InternetAddress.anyIPv4
-      ? ip!.address
+      ? ip!.address + (prefix4 == null ? '' : '/$prefix4')
       : '';
   final v6 =
       address?.type == InternetAddressType.IPv6 &&
           address != InternetAddress.anyIPv6
-      ? formatIpv6Bytes(address!.rawAddress)
+      ? formatIpv6Bytes(address!.rawAddress) +
+            (prefix6 == null ? '' : '/$prefix6')
       : '';
   final invalidLease = up && report!.ipv4Configured && v4.isEmpty;
   final ping = v4.isEmpty

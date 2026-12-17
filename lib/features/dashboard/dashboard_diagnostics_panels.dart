@@ -125,7 +125,7 @@ class DiagnosticsPanel extends StatelessWidget {
                 DashboardDataRow(label: 'Uptime at test', value: testUptime(f)),
               DashboardDataRow(
                 label: 'External ${entry.name}',
-                keepValueTogether: entry.name == 'IPv6',
+                ipv6Address: entry.name == 'IPv6',
                 value: f.externalIp.state == pb.TestState.DONE
                     ? dashboardText(observedText(f.externalIp.address))
                     : testStatus(f.externalIp.state, f.externalIp.reason),
@@ -143,6 +143,7 @@ class DiagnosticsPanel extends StatelessWidget {
                 label: 'Target',
                 value: internetPingTarget(f, ipv6: entry.name == 'IPv6'),
                 keepValueTogether: true,
+                ipv6Address: entry.name == 'IPv6',
               ),
               _PingRow(label: 'Results', ping: f.ping1111),
               const _DetailSectionTitle(title: 'DNS Ping'),

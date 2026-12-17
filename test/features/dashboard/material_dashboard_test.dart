@@ -195,12 +195,12 @@ void main() {
                   DashboardDataRow(
                     label: 'SLAAC IP',
                     value: address,
-                    keepValueTogether: true,
+                    ipv6Address: true,
                   ),
                   DashboardDataRow(
                     label: 'External IPv6',
                     value: '::1',
-                    keepValueTogether: true,
+                    ipv6Address: true,
                   ),
                 ],
               ),
@@ -212,11 +212,11 @@ void main() {
       final short = find.text('::1');
       expect(
         tester.getTopLeft(long).dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(find.text('SLAAC IP')).dy),
+        tester.getBottomLeft(find.text('SLAAC IP')).dy + 4,
       );
       expect(
-        tester.getTopLeft(short).dy,
-        tester.getTopLeft(find.text('External IPv6')).dy,
+        tester.getCenter(short).dy,
+        tester.getCenter(find.text('External IPv6')).dy,
       );
       expect(tester.getTopRight(long).dx, tester.getTopRight(short).dx);
       expect(tester.getSize(long).height, tester.getSize(short).height);

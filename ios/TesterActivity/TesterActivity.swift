@@ -58,15 +58,17 @@ private struct Address: View {
   let family, address, light: String
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 9) {
-      Light(value: light).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
-      Text(family).font(.subheadline.weight(.semibold))
+    VStack(alignment: .leading, spacing: 3) {
+      HStack(spacing: 9) {
+        Light(value: light)
+        Text(family).font(.caption.weight(.semibold))
+      }
       Text(address.isEmpty ? "—" : address)
-        .font(.system(.subheadline, design: .monospaced))
-        .minimumScaleFactor(0.8)
+        .font(family == "IPv6" ? .callout : .body)
         .lineLimit(2)
         .privacySensitive()
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 6)
     }
     .accessibilityElement(children: .combine)
   }
@@ -151,12 +153,11 @@ struct TesterActivity: Widget {
           Text("EtherGallop").font(.headline)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(spacing: 8) {
+          VStack(spacing: 6) {
             Address(family: "IPv4", address: status.ipv4, light: status.light)
             Address(family: "IPv6", address: status.ipv6, light: status.light6)
           }
-          .padding(.horizontal, 8)
-          .padding(.vertical, 5)
+          .padding(.horizontal, 4)
         }
       } compactLeading: {
         Light(value: status.light, size: 23, logoLink: status.link)

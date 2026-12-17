@@ -139,11 +139,12 @@ class TesterService : Service() {
                 val v4 = status["ipv4"].orEmpty().ifEmpty { "—" }
                 val v6 = status["ipv6"].orEmpty().ifEmpty { "—" }
                 setViewVisibility(R.id.addresses, android.view.View.VISIBLE)
-                val addresses = SpannableString("● IPv4  $v4\n● IPv6  $v6")
-                val second = addresses.indexOf('\n') + 1
+                val addresses = SpannableString("● IPv4\n$v4\n● IPv6")
+                val second = addresses.lastIndexOf('●')
                 addresses.setSpan(ForegroundColorSpan(tint), 0, 1, 0)
                 addresses.setSpan(ForegroundColorSpan(color(status["light6"])), second, second + 1, 0)
-                setTextViewText(R.id.addresses, addresses)
+                setTextViewText(R.id.addressLabels, addresses)
+                setTextViewText(R.id.ipv6Address, v6)
             }
         }
         val public = NotificationCompat.Builder(this, channel)

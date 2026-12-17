@@ -13,7 +13,15 @@
     </LinearLayout>
     <TextView android:id="@+id/metrics" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:textAppearance="@android:style/TextAppearance.Material.Notification" />
-    <TextView android:id="@+id/addresses" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:visibility="gone" android:fontFamily="monospace"
-        android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+    <LinearLayout android:id="@+id/addresses" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:visibility="gone" android:orientation="vertical">
+        <TextView android:id="@+id/addressLabels" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:fontFamily="monospace"
+            android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+        <TextView android:id="@+id/ipv6Address" android:layout_width="match_parent"
+            android:layout_height="22sp" android:fontFamily="monospace" android:maxLines="1"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp"
+            android:autoSizeMaxTextSize="14sp" android:autoSizeStepGranularity="1sp"
+            android:textAppearance="@android:style/TextAppearance.Material.Notification" />
+    </LinearLayout>
 </LinearLayout>

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import '../data/ble/generated/report.pb.dart' as pb;
 
@@ -37,6 +38,17 @@ class EtherGallopReport {
       ipv6?.state != pb.Family_State.PENDING;
   pb.Lease? get ipv4Dhcp =>
       connection?.ipv4.hasDhcp() == true ? connection!.ipv4.dhcp : null;
+
+  int? get ipv4PrefixLength {
+    final mask = InternetAddress.tryParse(ipv4Dhcp?.netmask ?? '');
+    if (mask == null || mask.type != InternetAddressType.IPv4) return null;
+    final bits = mask.rawAddress
+        .map((byte) => byte.toRadixString(2).padLeft(8, '0'))
+        .join();
+    if (bits.contains('01')) return null;
+    return bits.lastIndexOf('1') + 1;
+  }
+
   bool get routeProbeActive => route?.active ?? false;
 }
 

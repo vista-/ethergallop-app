@@ -49,7 +49,9 @@ Show **Link**, **Ping IPv4** and **Ping IPv6** below the header. Each ping shows
 
 ### Other surfaces and lifecycle
 
-- **Dynamic Island** — Show a single tinted logo in compact and minimal Dynamic Island views. In the expanded view show IPv4 and IPv6 with separate status dots. Keep addresses visible during testing, wrap long IPv6 literals and show a dash for missing addresses. Mark addresses privacy-sensitive and give lights spoken labels.
+In both expanded views, place each family label and dot above its address. In Dynamic Island, use body text for IPv4 and callout text for IPv6 (one point smaller at default size). Allow two lines for long addresses. Keep 4 points of horizontal padding and no extra bottom padding. Indent both address values by 6 additional points on the leading edge. On Android, fit each address on one line, shrinking long IPv6 values as needed. Use the same CIDR prefixes as [Connectivity](connectivity.md).
+
+- **Dynamic Island** — Show a single tinted logo in compact and minimal Dynamic Island views. In the expanded view show IPv4 and IPv6 with separate status dots. Keep addresses visible during testing and show a dash for missing addresses. Mark addresses privacy-sensitive and give lights spoken labels.
 - **iOS lifecycle** — Start locally in the foreground and update during Bluetooth wakes. Respect disabled activities and dismissal. After system expiry, a new activity can start on the next foreground visit. On iOS 16.2 and later, use the stale date to show a DHCP timeout or paused monitoring while suspended. Enforce the deadline on the next wake. Older iOS versions without Live Activities retain the in-app dashboard.
 - **Android** — Use one ongoing, low-importance notification for the connected-device foreground service. Show Link, DHCP and IPv4 Ping with the same failure gradient, with addresses and dots in the expanded view. Hide addresses on the public Lock Screen. Use a monochrome horse icon with distinct status marks because Android controls status bar tint. Keep colors and text in the card. Request notification permission separately on Android 13 and later. Denial must leave in-app testing usable.
 

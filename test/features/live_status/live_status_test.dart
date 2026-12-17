@@ -31,6 +31,26 @@ void main() {
     dhcpTimedOut: timeout,
   );
 
+  test('live addresses include only known CIDR prefixes', () {
+    final c = connection()..ipv6.prefixLength = 0;
+    for (final (mask, suffix) in [
+      ('255.255.254.0', '/23'),
+      ('255.255.255.255', '/32'),
+      ('0.0.0.0', '/0'),
+      ('255.0.255.0', ''),
+      ('invalid', ''),
+    ]) {
+      c.ipv4.dhcp.netmask = mask;
+      final snapshot = liveStatus(
+        EtherGallopReport(connection: c),
+        offlineUntil: null,
+        dhcpTimedOut: false,
+      );
+      expect(snapshot['ipv4'], '192.0.2.10$suffix');
+      expect(snapshot['ipv6'], '2001:db8::1/0');
+    }
+  });
+
   test('IPv4 replies decide overall light and never inherit previous address results', () {
     v4.pingGateway = pb.Probes(state: pb.TestState.FAILED);
     v6.pingGateway = pb.Probes(state: pb.TestState.DONE, sent: 1, received: 1);

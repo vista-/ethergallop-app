@@ -76,11 +76,12 @@ class _EthernetPanelState extends State<EthernetPanel> {
     );
     final dhcpIp = DashboardDataRow(
       label: 'DHCP IP',
-      value: leaseValid ? dashboardText(dhcp.ip) : '—',
+      keepValueTogether: true,
+      value: _address(dhcp?.ip, report?.ipv4PrefixLength),
     );
     final slaacIp = DashboardDataRow(
       label: 'SLAAC IP',
-      keepValueTogether: true,
+      ipv6Address: true,
       value: _address(
         linkUp ? ipv6?.address : null,
         ipv6?.hasPrefixLength() == true ? ipv6?.prefixLength : null,
@@ -227,7 +228,7 @@ class _EthernetPanelState extends State<EthernetPanel> {
             else ...[
               DashboardDataRow(
                 label: 'Link-local IP',
-                keepValueTogether: true,
+                ipv6Address: true,
                 value: _address(
                   ipv6.linkLocalAddress,
                   ipv6.hasLinkLocalPrefixLength()
@@ -237,7 +238,7 @@ class _EthernetPanelState extends State<EthernetPanel> {
               ),
               DashboardDataRow(
                 label: 'Router',
-                keepValueTogether: true,
+                ipv6Address: true,
                 value: dashboardText(ipv6.router),
               ),
               DashboardDataRow(
@@ -262,12 +263,12 @@ class _EthernetPanelState extends State<EthernetPanel> {
               ),
               DashboardDataRow(
                 label: 'DNS',
-                keepValueTogether: true,
+                ipv6Address: true,
                 value: dashboardText(ipv6.dnsMain),
               ),
               DashboardDataRow(
                 label: 'Backup DNS',
-                keepValueTogether: true,
+                ipv6Address: true,
                 value: dashboardText(ipv6.dnsBackup),
               ),
             ],

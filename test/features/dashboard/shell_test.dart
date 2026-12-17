@@ -85,7 +85,15 @@ void main() {
             enabled: true,
             linkUp: true,
             linkId: 1,
-            ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease(ip: '192.0.2.10')),
+            ipv4: pb.Ipv4(
+              addressId: 11,
+              dhcp: pb.Lease(ip: '192.0.2.10', netmask: '255.255.255.128'),
+            ),
+            ipv6: pb.Ipv6(
+              addressId: 12,
+              address: '2001:db8::1',
+              prefixLength: 64,
+            ),
           ),
           options: pb.Options(
             addressId: 11,
@@ -99,6 +107,9 @@ void main() {
       await tester.pumpWidget(
         MyApp(platform: TargetPlatform.iOS, client: client),
       );
+      final v4 = tester.widget<Text>(find.text('192.0.2.10/25'));
+      final v6 = tester.widget<Text>(find.text('2001:db8::1/64'));
+      expect(v6.style!.fontSize, v4.style!.fontSize! - 1);
       await tester.tap(find.text('Connectivity'));
       await tester.pumpAndSettle();
       expect(find.text('Raw DHCP options (3)'), findsOneWidget);
