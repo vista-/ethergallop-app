@@ -4,6 +4,8 @@ EtherGallop is a phone companion for one BLE Ethernet tester at a time. The test
 
 ## Navigation
 
+On iOS, keep the tab bar anchored to the screen bottom behind the software keyboard. Only the page resizes. Let the scroll view reveal the focused field. Dismissing the keyboard restores the page height and leaves the selected tab unchanged.
+
 - Tap to move horizontally between pages (260 ms ease-in-out cubic). Swiping pages updates selection too. Reselecting the active tab is a no-op. Share operates on the current tab and never becomes a fifth page.
 - iOS uses Cupertino styling, active blue, system brightness including native controls, and a floating native bottom bar. Use gauge, connected points, list and clock symbols, then the share action. Android uses Material, EtherGallop app bar with share action and four labeled bottom destinations. Retain safe areas, scroll clearance for the bar and keyboard, platform sheets, feedback and back/dismiss behavior.
 - One session spans the app. Preserve each page's scroll, expansion, field drafts, route history and capture selection across tab switches. Leaving a tab never stops work. Pause invisible PTP animation. On return use current data. On foreground revalidate the [session](ble.md) and [refresh](report-v3.md) before calling values live.

@@ -5,6 +5,7 @@ import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/app/main.dart';
 import 'package:ethergallop/features/dashboard/dashboard_common.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
@@ -543,6 +544,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.disconnectCalls, 1);
   });
+
+  testWidgets(
+    'iOS keeps tabs behind the keyboard and resolves IPv6 via Swift',
+    (tester) async {
+      const channel = MethodChannel('horse.ip.ethergallop/dns');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'lookupIPv6');
+        expect(call.arguments, 'v6.example');
+        return ['fe80::1', '2001:db8::42'];
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      addTearDown(tester.view.resetViewInsets);
+
+      final client = FakeTesterClient()
+        ..currentStatus = DeviceStatus.connected
+        ..currentReport = EtherGallopReport(
+          identity: pb.Identity(
+            deviceName: 'Bench',
+            pingIpv4: '1.1.1.1',
+            pingIpv6: '2001:db8::1',
+            dnsTcpHost: 'lab.example',
+          ),
+        );
+      await tester.pumpWidget(
+        MyApp(platform: TargetPlatform.iOS, client: client),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Expand tester details'));
+      await tester.pumpAndSettle();
+
+      final tabs = find.byType(CNTabBar);
+      final field = find.byKey(const ValueKey('tester-set_ping6-field'));
+      final bottom = tester.getBottomLeft(tabs).dy;
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'v6.example');
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 250 * tester.view.devicePixelRatio,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(tabs).dy, bottom);
+      expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(bottom - 250));
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CupertinoTextField>(field).controller!.text,
+        '2001:db8::42',
+      );
+      expect(tester.getBottomLeft(tabs).dy, bottom);
+      expect(client.targetWrites, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets('tapping outside tester fields dismisses the keyboard', (
     tester,

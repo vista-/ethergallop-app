@@ -5,11 +5,27 @@ import 'package:ethergallop/domain/tester_identity.dart';
 
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart' as material;
 import 'package:file_picker/file_picker.dart';
 
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/features/dashboard/dashboard_common.dart';
+
+Future<List<InternetAddress>> _lookupPingTarget(
+  String host, {
+  required InternetAddressType type,
+}) async {
+  if (defaultTargetPlatform != TargetPlatform.iOS ||
+      type != InternetAddressType.IPv6) {
+    return InternetAddress.lookup(host, type: type);
+  }
+
+  const dns = MethodChannel('horse.ip.ethergallop/dns');
+  final answers = await dns.invokeListMethod<String>('lookupIPv6', host);
+  return (answers ?? const []).map(InternetAddress.tryParse).nonNulls.toList();
+}
 
 /// Shows tester status and available connection actions.
 class ConnectionPanel extends StatefulWidget {
@@ -17,7 +33,7 @@ class ConnectionPanel extends StatefulWidget {
   const ConnectionPanel({
     super.key,
     required this.client,
-    this.lookup = InternetAddress.lookup,
+    this.lookup = _lookupPingTarget,
   });
 
   final Future<List<InternetAddress>> Function(
@@ -203,6 +219,8 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
       address = answers.map((ip) => ip.address).where(target.valid).firstOrNull;
     } on SocketException {
       // Treat resolver errors like an empty answer.
+    } on PlatformException {
+      // The iOS resolver could not complete the request.
     } on TimeoutException {
       // The system resolver may still finish after this deadline.
     }
@@ -645,8 +663,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                     .copyWith(fontWeight: FontWeight.w600),
               ),
               Text(
-                'Enter an IP or domain for ping. Your phone converts ping '
-                'domains to fixed IPs. Changes apply on the next run.',
+                'Enter IP or domain name (autoresolved) for ping targets',
                 style: dashboardBodyTextStyle(context)
                     .copyWith(color: dashboardMutedColor(context)),
               ),

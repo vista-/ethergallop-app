@@ -30,8 +30,10 @@ Show IPv4 ping, IPv6 ping and DNS/TCP :80 below Name and PIN. Accept either a ma
 
 When the user submits a ping hostname or leaves its field, use the phone’s system resolver for that address family. Never look up partial input while typing. The phone and tester may use different DNS servers. Android release builds need `android.permission.INTERNET` for this lookup.
 
+For IPv6 ping domains on iOS, call Swift’s `getaddrinfo` with `AF_INET6` and `AI_UNUSABLE` off the main thread. This allows IPv6 answers over IPv4 DNS when the phone lacks an IPv6 route. The tester uses its own network. Keep the standard Dart lookup for IPv4 and Android.
+
 Show progress beside the field. Replace the hostname with the first address that passes the corresponding ping validator. If lookup fails, returns no usable result or takes longer than five seconds, clear only that field and show an inline error for its address family. Keep other edits. Clear the error on the next edit. Ignore stale results after edits, disconnect, tester replacement or disposal.
 
 Keep Save disabled until all ping drafts contain valid literals. Compare the resolved IPs with Identity. Only Save writes changes. The tester keeps the fixed addresses until the user changes them. [Previous results](diagnostics.md) retain their original targets.
 
-**Acceptance** — `test/features/dashboard/tester_targets_test.dart` covers both platforms, family selection, literal bypass, multiple answers, unchanged addresses, field isolation, timeouts, errors, stale replies and explicit Save. For device checks, try a dual-stack domain on iOS and release Android, then retry with DNS unavailable.
+**Acceptance** — `test/features/dashboard/tester_targets_test.dart` covers both platforms, family selection, literal bypass, multiple answers, unchanged addresses, field isolation, timeouts, errors, stale replies and explicit Save. On an IPv4-only iPhone network, verify that a dual-stack domain yields an IPv6 target and an IPv4-only domain clears the IPv6 field with an error. Check release Android and retry with DNS unavailable.

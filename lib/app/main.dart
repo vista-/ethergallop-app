@@ -155,52 +155,52 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       home: Theme(
         data: ThemeData(platform: TargetPlatform.iOS),
         child: Builder(
-          builder: (appContext) => CupertinoPageScaffold(
-            backgroundColor: CupertinoColors.systemBackground.resolveFrom(
-              appContext,
-            ),
-
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned.fill(child: _pages()),
-                Positioned(
-                  left: 21,
-                  right: 21,
-                  bottom: 0,
-                  child: CNTabBar(
-                    // Keep 14pt of top headroom for the native tab bar.
-                    // height: 82,
-                    iconSize: 18,
-                    labelFontSize: 10,
-                    split: true,
-                    rightCount: 1,
-                    items: [
-                      CNTabBarItem(
-                        label: 'Status',
-                        icon: CNSymbol('gauge.with.dots.needle.67percent'),
-                      ),
-                      CNTabBarItem(
-                        label: 'Route',
-                        icon: CNSymbol('point.3.connected.trianglepath.dotted'),
-                      ),
-                      CNTabBarItem(
-                        label: 'Capture',
-                        icon: CNSymbol('list.bullet.rectangle'),
-                      ),
-                      CNTabBarItem(label: 'PTP', icon: CNSymbol('clock')),
-                      CNTabBarItem(
-                        icon: CNSymbol('square.and.arrow.up'),
-                        semanticLabel: 'Share report',
-                        onPressed: () => _showShareOptions(appContext),
-                      ),
-                    ],
-                    currentIndex: _tabIndex,
-                    onTap: _selectTab,
-                  ),
+          builder: (appContext) => Stack(
+            fit: StackFit.expand,
+            children: [
+              // Only the pages resize for the keyboard. The tab bar stays behind it.
+              CupertinoPageScaffold(
+                backgroundColor: CupertinoColors.systemBackground.resolveFrom(
+                  appContext,
                 ),
-              ],
-            ),
+                child: _pages(),
+              ),
+              Positioned(
+                left: 21,
+                right: 21,
+                bottom: 0,
+                child: CNTabBar(
+                  // Keep 14pt of top headroom for the native tab bar.
+                  // height: 82,
+                  iconSize: 18,
+                  labelFontSize: 10,
+                  split: true,
+                  rightCount: 1,
+                  items: [
+                    CNTabBarItem(
+                      label: 'Status',
+                      icon: CNSymbol('gauge.with.dots.needle.67percent'),
+                    ),
+                    CNTabBarItem(
+                      label: 'Route',
+                      icon: CNSymbol('point.3.connected.trianglepath.dotted'),
+                    ),
+                    CNTabBarItem(
+                      label: 'Capture',
+                      icon: CNSymbol('list.bullet.rectangle'),
+                    ),
+                    CNTabBarItem(label: 'PTP', icon: CNSymbol('clock')),
+                    CNTabBarItem(
+                      icon: CNSymbol('square.and.arrow.up'),
+                      semanticLabel: 'Share report',
+                      onPressed: () => _showShareOptions(appContext),
+                    ),
+                  ],
+                  currentIndex: _tabIndex,
+                  onTap: _selectTab,
+                ),
+              ),
+            ],
           ),
         ),
       ),
