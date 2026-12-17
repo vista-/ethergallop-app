@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
+import 'package:ethergallop/features/live_status/live_status.dart';
 import 'package:ethergallop/features/route/route_probe_page.dart';
 import 'package:ethergallop/features/route/route_probe_controller.dart';
 import 'package:ethergallop/features/capture/capture_page.dart';
@@ -48,6 +49,7 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   static const _tabTransitionDuration = Duration(milliseconds: 260);
   late final EtherGallopClient _client;
+  LiveStatusPublisher? _liveStatus;
   late final RouteProbeController _routeController;
   late final CaptureSessionController _captureController;
   late final ShareController _shareController;
@@ -68,6 +70,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _client = widget.client ?? EtherGallopBleClient();
+    if (_client case EtherGallopBleClient client) {
+      _liveStatus = LiveStatusPublisher(client);
+    }
     _routeController = RouteProbeController(_client);
     _captureController = CaptureSessionController(_client);
     _shareController = ShareController(
@@ -81,12 +86,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_client.refreshReports());
+    if (state == AppLifecycleState.resumed) {
+      _liveStatus?.resume();
+      unawaited(_client.refreshReports());
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _liveStatus?.dispose();
     _pageController.dispose();
     _routeController.dispose();
     _captureController.dispose();

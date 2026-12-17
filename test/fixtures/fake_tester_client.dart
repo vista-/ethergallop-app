@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/domain/tester_identity.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 
 class FakeTesterClient extends EtherGallopClient {
@@ -108,6 +109,13 @@ class FakeTesterClient extends EtherGallopClient {
 
   @override
   Future<void> connect(DeviceCandidate device) async {}
+
+  final targetWrites = <String>[];
+  @override
+  Future<bool> setDiagnosticTarget(DiagnosticTarget target, String value) async {
+    targetWrites.add('${target.command} $value');
+    return true;
+  }
 
   @override
   Future<bool> setName(String name) async {

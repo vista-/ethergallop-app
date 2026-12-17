@@ -144,6 +144,10 @@ const Identity$json = {
     {'1': 'device_name', '3': 1, '4': 1, '5': 9, '10': 'deviceName'},
     {'1': 'board_version', '3': 2, '4': 1, '5': 9, '10': 'boardVersion'},
     {'1': 'firmware_version', '3': 3, '4': 1, '5': 9, '10': 'firmwareVersion'},
+    {'1': 'ping_ipv4', '3': 4, '4': 1, '5': 9, '10': 'pingIpv4'},
+    {'1': 'ping_ipv6', '3': 5, '4': 1, '5': 9, '10': 'pingIpv6'},
+    {'1': 'dns_tcp_host', '3': 6, '4': 1, '5': 9, '10': 'dnsTcpHost'},
+    {'1': 'ethernet_mac', '3': 7, '4': 1, '5': 12, '10': 'ethernetMac'},
   ],
 };
 
@@ -151,7 +155,9 @@ const Identity$json = {
 final $typed_data.Uint8List identityDescriptor = $convert.base64Decode(
     'CghJZGVudGl0eRIfCgtkZXZpY2VfbmFtZRgBIAEoCVIKZGV2aWNlTmFtZRIjCg1ib2FyZF92ZX'
     'JzaW9uGAIgASgJUgxib2FyZFZlcnNpb24SKQoQZmlybXdhcmVfdmVyc2lvbhgDIAEoCVIPZmly'
-    'bXdhcmVWZXJzaW9u');
+    'bXdhcmVWZXJzaW9uEhsKCXBpbmdfaXB2NBgEIAEoCVIIcGluZ0lwdjQSGwoJcGluZ19pcHY2GA'
+    'UgASgJUghwaW5nSXB2NhIgCgxkbnNfdGNwX2hvc3QYBiABKAlSCmRuc1RjcEhvc3QSIQoMZXRo'
+    'ZXJuZXRfbWFjGAcgASgMUgtldGhlcm5ldE1hYw==');
 
 @$core.Deprecated('Use connectionDescriptor instead')
 const Connection$json = {
@@ -341,6 +347,7 @@ const Neighbor$json = {
     },
     {'1': 'port_description', '3': 5, '4': 1, '5': 12, '10': 'portDescription'},
     {'1': 'pvid', '3': 6, '4': 1, '5': 13, '9': 0, '10': 'pvid', '17': true},
+    {'1': 'vlan_name', '3': 7, '4': 1, '5': 12, '10': 'vlanName'},
   ],
   '8': [
     {'1': '_pvid'},
@@ -352,7 +359,8 @@ final $typed_data.Uint8List neighborDescriptor = $convert.base64Decode(
     'CghOZWlnaGJvchIXCgdsaW5rX2lkGAEgASgNUgZsaW5rSWQSEwoFdHRsX3MYAiABKA1SBHR0bF'
     'MSHwoLc3lzdGVtX25hbWUYAyABKAxSCnN5c3RlbU5hbWUSLQoSc3lzdGVtX2Rlc2NyaXB0aW9u'
     'GAQgASgMUhFzeXN0ZW1EZXNjcmlwdGlvbhIpChBwb3J0X2Rlc2NyaXB0aW9uGAUgASgMUg9wb3'
-    'J0RGVzY3JpcHRpb24SFwoEcHZpZBgGIAEoDUgAUgRwdmlkiAEBQgcKBV9wdmlk');
+    'J0RGVzY3JpcHRpb24SFwoEcHZpZBgGIAEoDUgAUgRwdmlkiAEBEhsKCXZsYW5fbmFtZRgHIAEo'
+    'DFIIdmxhbk5hbWVCBwoFX3B2aWQ=');
 
 @$core.Deprecated('Use familyDescriptor instead')
 const Family$json = {
@@ -427,6 +435,8 @@ const Family$json = {
       '10': 'captivePortal'
     },
     {'1': 'stun', '3': 12, '4': 1, '5': 11, '6': '.eg.Probes', '10': 'stun'},
+    {'1': 'ping_target', '3': 13, '4': 1, '5': 9, '10': 'pingTarget'},
+    {'1': 'dns_tcp_host', '3': 14, '4': 1, '5': 9, '10': 'dnsTcpHost'},
   ],
   '4': [Family_State$json],
   '8': [
@@ -455,9 +465,10 @@ final $typed_data.Uint8List familyDescriptor = $convert.base64Decode(
     '9nb29nbGU4MBgIIAEoCzIHLmVnLlRjcFILdGNwR29vZ2xlODASLwoLZXh0ZXJuYWxfaXAYCSAB'
     'KAsyDi5lZy5FeHRlcm5hbElwUgpleHRlcm5hbElwEiEKBXBtdHVkGAogASgLMgsuZWcuUGF0aE'
     '10dVIFcG10dWQSMQoOY2FwdGl2ZV9wb3J0YWwYCyABKAsyCi5lZy5Qb3J0YWxSDWNhcHRpdmVQ'
-    'b3J0YWwSHgoEc3R1bhgMIAEoCzIKLmVnLlByb2Jlc1IEc3R1biJHCgVTdGF0ZRIPCgtVTlNQRU'
-    'NJRklFRBAAEgsKB1BFTkRJTkcQARIMCghDT01QTEVURRACEhIKDk5PVF9BUFBMSUNBQkxFEANC'
-    'DQoLX3N0YXJ0ZWRfbXM=');
+    'b3J0YWwSHgoEc3R1bhgMIAEoCzIKLmVnLlByb2Jlc1IEc3R1bhIfCgtwaW5nX3RhcmdldBgNIA'
+    'EoCVIKcGluZ1RhcmdldBIgCgxkbnNfdGNwX2hvc3QYDiABKAlSCmRuc1RjcEhvc3QiRwoFU3Rh'
+    'dGUSDwoLVU5TUEVDSUZJRUQQABILCgdQRU5ESU5HEAESDAoIQ09NUExFVEUQAhISCg5OT1RfQV'
+    'BQTElDQUJMRRADQg0KC19zdGFydGVkX21z');
 
 @$core.Deprecated('Use probesDescriptor instead')
 const Probes$json = {

@@ -26,6 +26,8 @@ void main() {
 
   test('Status includes pending IPv4 and complete IPv6 and never renders failed values', () {
     final v4 = completeFamily(11, 2)
+      ..pingTarget = '192.0.2.20'
+      ..dnsTcpHost = 'lab.example'
       ..state = pb.Family_State.PENDING
       ..pmtud = pb.PathMtu(
         state: pb.TestState.FAILED,
@@ -61,11 +63,18 @@ void main() {
       'Address: 192.0.2.4',
       'System name: switch-a',
       'IPv4 — In progress',
+      'Internet ping (192.0.2.20)',
+      'DNS Ping (lab.example)',
+      'DNS TCP :80 (lab.example)',
+      'Internet ping (2606:4700:4700::1111)',
+      'DNS Ping (google.com)',
+      'DNS TCP :80 (google.com)',
       'IPv6 — Complete',
-      'External IP: 2001:db8::1',
+      'External IPv6: 2001:db8::1',
+      'Uptime at test: 0.100 s',
       '2001:db8::4/0',
       'Not detected',
-      'External IP: Waiting',
+      'External IPv4: Waiting',
       'Failed (I/O) (-17)',
     ]) {
       expect(text, contains(value));

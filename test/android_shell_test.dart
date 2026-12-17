@@ -1,4 +1,5 @@
 import 'package:ethergallop/domain/capture.dart';
+import 'package:ethergallop/domain/tester_identity.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:ethergallop/app/main.dart';
@@ -134,6 +135,12 @@ class _FakeEtherGallopClient extends EtherGallopClient {
 
   @override
   Future<void> disconnect() async {}
+
+  @override
+  Future<bool> setDiagnosticTarget(
+    DiagnosticTarget target,
+    String value,
+  ) async => false;
 
   @override
   Future<bool> setName(String name) async => false;

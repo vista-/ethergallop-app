@@ -249,11 +249,19 @@ class Identity extends $pb.GeneratedMessage {
     $core.String? deviceName,
     $core.String? boardVersion,
     $core.String? firmwareVersion,
+    $core.String? pingIpv4,
+    $core.String? pingIpv6,
+    $core.String? dnsTcpHost,
+    $core.List<$core.int>? ethernetMac,
   }) {
     final result = Identity._();
     if (deviceName != null) result.deviceName = deviceName;
     if (boardVersion != null) result.boardVersion = boardVersion;
     if (firmwareVersion != null) result.firmwareVersion = firmwareVersion;
+    if (pingIpv4 != null) result.pingIpv4 = pingIpv4;
+    if (pingIpv6 != null) result.pingIpv6 = pingIpv6;
+    if (dnsTcpHost != null) result.dnsTcpHost = dnsTcpHost;
+    if (ethernetMac != null) result.ethernetMac = ethernetMac;
     return result;
   }
 
@@ -273,6 +281,11 @@ class Identity extends $pb.GeneratedMessage {
     ..aOS(1, _omitFieldNames ? '' : 'deviceName')
     ..aOS(2, _omitFieldNames ? '' : 'boardVersion')
     ..aOS(3, _omitFieldNames ? '' : 'firmwareVersion')
+    ..aOS(4, _omitFieldNames ? '' : 'pingIpv4')
+    ..aOS(5, _omitFieldNames ? '' : 'pingIpv6')
+    ..aOS(6, _omitFieldNames ? '' : 'dnsTcpHost')
+    ..a<$core.List<$core.int>>(
+        7, _omitFieldNames ? '' : 'ethernetMac', $pb.PbFieldType.OY)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -321,6 +334,42 @@ class Identity extends $pb.GeneratedMessage {
   $core.bool hasFirmwareVersion() => $_has(2);
   @$pb.TagNumber(3)
   void clearFirmwareVersion() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get pingIpv4 => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set pingIpv4($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasPingIpv4() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearPingIpv4() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get pingIpv6 => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set pingIpv6($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasPingIpv6() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearPingIpv6() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get dnsTcpHost => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set dnsTcpHost($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasDnsTcpHost() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearDnsTcpHost() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.List<$core.int> get ethernetMac => $_getN(6);
+  @$pb.TagNumber(7)
+  set ethernetMac($core.List<$core.int> value) => $_setBytes(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasEthernetMac() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearEthernetMac() => $_clearField(7);
 }
 
 class Connection extends $pb.GeneratedMessage {
@@ -1022,6 +1071,7 @@ class Neighbor extends $pb.GeneratedMessage {
     $core.List<$core.int>? systemDescription,
     $core.List<$core.int>? portDescription,
     $core.int? pvid,
+    $core.List<$core.int>? vlanName,
   }) {
     final result = Neighbor._();
     if (linkId != null) result.linkId = linkId;
@@ -1030,6 +1080,7 @@ class Neighbor extends $pb.GeneratedMessage {
     if (systemDescription != null) result.systemDescription = systemDescription;
     if (portDescription != null) result.portDescription = portDescription;
     if (pvid != null) result.pvid = pvid;
+    if (vlanName != null) result.vlanName = vlanName;
     return result;
   }
 
@@ -1055,6 +1106,8 @@ class Neighbor extends $pb.GeneratedMessage {
     ..a<$core.List<$core.int>>(
         5, _omitFieldNames ? '' : 'portDescription', $pb.PbFieldType.OY)
     ..aI(6, _omitFieldNames ? '' : 'pvid', fieldType: $pb.PbFieldType.OU3)
+    ..a<$core.List<$core.int>>(
+        7, _omitFieldNames ? '' : 'vlanName', $pb.PbFieldType.OY)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1130,6 +1183,15 @@ class Neighbor extends $pb.GeneratedMessage {
   $core.bool hasPvid() => $_has(5);
   @$pb.TagNumber(6)
   void clearPvid() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.List<$core.int> get vlanName => $_getN(6);
+  @$pb.TagNumber(7)
+  set vlanName($core.List<$core.int> value) => $_setBytes(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasVlanName() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearVlanName() => $_clearField(7);
 }
 
 class Family extends $pb.GeneratedMessage {
@@ -1146,6 +1208,8 @@ class Family extends $pb.GeneratedMessage {
     PathMtu? pmtud,
     Portal? captivePortal,
     Probes? stun,
+    $core.String? pingTarget,
+    $core.String? dnsTcpHost,
   }) {
     final result = Family._();
     if (state != null) result.state = state;
@@ -1160,6 +1224,8 @@ class Family extends $pb.GeneratedMessage {
     if (pmtud != null) result.pmtud = pmtud;
     if (captivePortal != null) result.captivePortal = captivePortal;
     if (stun != null) result.stun = stun;
+    if (pingTarget != null) result.pingTarget = pingTarget;
+    if (dnsTcpHost != null) result.dnsTcpHost = dnsTcpHost;
     return result;
   }
 
@@ -1199,6 +1265,8 @@ class Family extends $pb.GeneratedMessage {
         subBuilder: Portal.$_createMessage)
     ..aOM<Probes>(12, _omitFieldNames ? '' : 'stun',
         subBuilder: Probes.$_createMessage)
+    ..aOS(13, _omitFieldNames ? '' : 'pingTarget')
+    ..aOS(14, _omitFieldNames ? '' : 'dnsTcpHost')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1344,6 +1412,24 @@ class Family extends $pb.GeneratedMessage {
   void clearStun() => $_clearField(12);
   @$pb.TagNumber(12)
   Probes ensureStun() => $_ensure(11);
+
+  @$pb.TagNumber(13)
+  $core.String get pingTarget => $_getSZ(12);
+  @$pb.TagNumber(13)
+  set pingTarget($core.String value) => $_setString(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasPingTarget() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearPingTarget() => $_clearField(13);
+
+  @$pb.TagNumber(14)
+  $core.String get dnsTcpHost => $_getSZ(13);
+  @$pb.TagNumber(14)
+  set dnsTcpHost($core.String value) => $_setString(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasDnsTcpHost() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearDnsTcpHost() => $_clearField(14);
 }
 
 /// Measurements apply only when DONE. STUN also reports reordering.

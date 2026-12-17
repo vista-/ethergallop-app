@@ -5,6 +5,7 @@ import 'package:ethergallop/features/dashboard/tester_panel.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:ethergallop/features/dashboard/dashboard_page.dart';
 import 'package:ethergallop/features/dashboard/dashboard_common.dart';
+import 'package:ethergallop/features/dashboard/dashboard_diagnostics_panels.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
 import 'package:ethergallop/domain/ethergallop_report.dart';
 import 'package:flutter/cupertino.dart';
@@ -55,6 +56,7 @@ void main() {
     final ipv6Detail = find.text('fe80::10');
     expect(find.text('DHCP IP'), findsOneWidget);
     expect(find.text('SLAAC IP'), findsOneWidget);
+    expect(find.byType(Divider), findsNWidgets(2));
     expect(find.text('2001:db8::10'), findsOneWidget);
     expect(ipv4Detail, findsNothing);
     expect(ipv6Detail, findsNothing);
@@ -137,6 +139,17 @@ void main() {
 
     final v6 = completeFamily(2, 3, ipv6: true);
     await publish(completeFamily(1, 1), v6);
+    expect(find.text('Internet ping'), findsNWidgets(2));
+    expect(find.text('DNS TCP :80'), findsNWidgets(2));
+    expect(
+      tester.getTopLeft(find.text('Captive portal')).dy,
+      greaterThan(tester.getBottomLeft(find.text('Internet ping').last).dy),
+    );
+    final familyDivider = find.descendant(
+      of: find.byType(DiagnosticsPanel),
+      matching: find.byType(Divider),
+    );
+    expect(familyDivider, findsOneWidget);
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
     final partial = completeFamily(1, 2)
       ..state = pb.Family_State.PENDING
@@ -153,6 +166,11 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(find.text('2001:db8::1'), findsOneWidget);
+    expect(find.text('External IPv4'), findsOneWidget);
+    expect(find.text('External IPv6'), findsOneWidget);
+    expect(find.text('Uptime at test'), findsNWidgets(2));
+    expect(find.text('0.100 s'), findsNWidgets(2));
+    expect(familyDivider, findsOneWidget);
     expect(find.text('192.0.2.1'), findsOneWidget);
     expect(find.text('1400 bytes'), findsNothing);
     await publish(null, null);
@@ -162,6 +180,49 @@ void main() {
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
   });
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('IPv6 fits inline or moves intact below on ${platform.name}', (
+      tester,
+    ) async {
+      const address = 'fe80::bcf9:fcff:fecc:2349';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: platform),
+          home: const Center(
+            child: SizedBox(
+              width: 440,
+              child: Column(
+                children: [
+                  DashboardDataRow(
+                    label: 'SLAAC IP',
+                    value: address,
+                    keepValueTogether: true,
+                  ),
+                  DashboardDataRow(
+                    label: 'External IPv6',
+                    value: '::1',
+                    keepValueTogether: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final long = find.text(address);
+      final short = find.text('::1');
+      expect(
+        tester.getTopLeft(long).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.text('SLAAC IP')).dy),
+      );
+      expect(
+        tester.getTopLeft(short).dy,
+        tester.getTopLeft(find.text('External IPv6')).dy,
+      );
+      expect(tester.getTopRight(long).dx, tester.getTopRight(short).dx);
+      expect(tester.getSize(long).height, tester.getSize(short).height);
+      expect(tester.widget<Text>(long).textAlign, TextAlign.right);
+    });
+
     testWidgets('OTA controls fit a narrow ${platform.name} dashboard', (
       tester,
     ) async {

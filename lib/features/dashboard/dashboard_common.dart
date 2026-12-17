@@ -17,6 +17,15 @@ Color dashboardMutedColor(BuildContext context) =>
     ? material.Theme.of(context).colorScheme.onSurfaceVariant
     : CupertinoColors.secondaryLabel.resolveFrom(context);
 
+/// Separates address families within a dashboard panel.
+Widget dashboardFamilyDivider(BuildContext context) =>
+    dashboardUsesMaterial(context)
+    ? const material.Divider()
+    : material.Divider(
+        thickness: 0,
+        color: CupertinoColors.separator.resolveFrom(context),
+      );
+
 /// Returns the success color for the current platform.
 Color dashboardSuccessColor(BuildContext context) =>
     dashboardUsesMaterial(context)
@@ -353,6 +362,8 @@ class DashboardDataRow extends StatelessWidget {
     super.key,
     required this.label,
     required this.value,
+    this.isHeading = false,
+    this.keepValueTogether = false,
     this.valueColor,
   });
 
@@ -362,35 +373,60 @@ class DashboardDataRow extends StatelessWidget {
   /// Value to align at the end of the row.
   final String value;
 
+  /// Use the primary text color for a section heading.
+  final bool isHeading;
+
+  /// Move the value below its label before wrapping it.
+  final bool keepValueTogether;
+
   /// Optional color for [value].
   final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
     final style = dashboardBodyTextStyle(context);
+    final title = Text(
+      label,
+      style: isHeading
+          ? style.copyWith(fontWeight: FontWeight.w600)
+          : style.copyWith(color: dashboardMutedColor(context)),
+    );
+    final detail = Text(
+      value,
+      textAlign: TextAlign.right,
+      style: style.copyWith(color: valueColor),
+    );
+    const gap = 12.0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 4,
-            child: Text(
-              label,
-              style: style.copyWith(color: dashboardMutedColor(context)),
+      child: keepValueTogether
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                double width(Text text) => TextPainter.computeWidth(
+                  text: TextSpan(text: text.data, style: text.style),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                );
+                if (width(title) + gap + width(detail) > constraints.maxWidth) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [title, detail],
+                  );
+                }
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [title, detail],
+                );
+              },
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 4, child: title),
+                const SizedBox(width: gap),
+                Expanded(flex: 6, child: detail),
+              ],
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 6,
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: style.copyWith(color: valueColor),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

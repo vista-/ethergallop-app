@@ -12,5 +12,8 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if #available(iOS 16.1, *) {
+      LiveStatus().register(with: engineBridge.applicationRegistrar.messenger())
+    }
   }
 }

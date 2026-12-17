@@ -78,7 +78,8 @@ void main() {
     );
 
     expect(find.text('Reconnecting to EtherGallop'), findsOneWidget);
-    expect(find.text('Will retry automatically.'), findsOneWidget);
+    expect(find.text('Retrying for up to 30 minutes.'), findsOneWidget);
+    expect(find.text('Disconnect'), findsOneWidget);
     expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

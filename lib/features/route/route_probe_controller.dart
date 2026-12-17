@@ -33,6 +33,7 @@ class RouteProbeController extends ChangeNotifier {
   bool _pingReportTruncated = false;
 
   bool _pingRunning = false;
+  Timer? _pingInterval;
   bool _pingRequestPending = false;
   bool _pingResultReady = false;
   bool _stopPingAfterResult = false;
@@ -156,6 +157,7 @@ class RouteProbeController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _pingInterval?.cancel();
     client.removeListener(_onClientChanged);
     super.dispose();
   }
@@ -181,6 +183,7 @@ class RouteProbeController extends ChangeNotifier {
         lost ||
         (_lastRoute != null && route == null)) {
       _generation++;
+      _pingInterval?.cancel();
       _pingRunning = _pingRequestPending = _pingResultReady =
           _stopPingAfterResult = _mtrRunning = _stopping = false;
       _pingStats.clear();
@@ -196,6 +199,7 @@ class RouteProbeController extends ChangeNotifier {
         route.runId != _previousRun) {
       final target = observedText(route.target);
       if (_pingRunning &&
+          !_pingResultReady &&
           route.mode == pb.Route_Mode.PING &&
           target == _pingHost &&
           !route.active) {
@@ -271,8 +275,10 @@ class RouteProbeController extends ChangeNotifier {
 
   void _advancePing() {
     if (!_pingResultReady || _pingRequestPending || !_pingRunning) return;
+    if (!_stopPingAfterResult && _pingInterval?.isActive == true) return;
     _pingResultReady = false;
     if (_stopPingAfterResult) {
+      _pingInterval?.cancel();
       _stopPingAfterResult = false;
       _pingRunning = false;
       return;
@@ -284,10 +290,12 @@ class RouteProbeController extends ChangeNotifier {
     if (!_pingRunning || _pingRequestPending || _pingHost == null) return;
     _pingRequestPending = true;
     final generation = ++_generation;
+    _pingInterval = Timer(const Duration(milliseconds: 500), _advancePing);
     final accepted = await client.ping(_pingHost!);
     if (_disposed || generation != _generation) return;
     _pingRequestPending = false;
     if (!accepted) {
+      _pingInterval?.cancel();
       _pingRunning = false;
       _pingResultReady = false;
       _stopPingAfterResult = false;

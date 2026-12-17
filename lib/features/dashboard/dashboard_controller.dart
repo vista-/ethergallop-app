@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
+import 'package:ethergallop/domain/ethergallop_report.dart';
 
 /// Watches Status sections and tracks the bounded wait for IP configuration.
 class DashboardController extends ChangeNotifier {
@@ -13,7 +14,6 @@ class DashboardController extends ChangeNotifier {
     _updateProgress();
   }
 
-  static const _timeout = Duration(seconds: 8);
 
   /// Client that supplies connection state and reports.
   final EtherGallopClient client;
@@ -135,7 +135,7 @@ class DashboardController extends ChangeNotifier {
 
   void _startTimer() {
     _cancelTimer();
-    _timer = Timer(_timeout, () {
+    _timer = Timer(addressWait, () {
       _timer = null;
       _linkEnableRequest = null;
       _pending = false;

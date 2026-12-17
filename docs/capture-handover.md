@@ -2,7 +2,7 @@
 
 ## Scope
 
-Add an on-demand, live-only packet viewer to the Flutter companion. Firmware streams bounded raw Ethernet prefixes; the app reassembles BLE batches and decodes Ethernet through transport headers. Application protocols and payload interpretation are out of scope. The captured prefix is fixed at up to 256 bytes and can include application bytes when they occur within that prefix; do not describe the stream as header-only.
+Add an on-demand, live-only packet viewer to the Flutter companion. Firmware streams bounded raw Ethernet prefixes; the app reassembles BLE batches and decodes Ethernet through transport headers. The captured prefix starts at the Ethernet header and contains up to 384 bytes, including Ethernet/IP/UDP headers and any application bytes that fit. Older firmware can send 256-byte prefixes. Larger DHCP packets can still be truncated; do not describe the stream as header-only.
 
 Capture is best effort. It is not a lossless recorder, and batching does not promise a latency or throughput. The app should expose loss/discontinuities and avoid implying that a quiet display means the link is idle. Normal diagnostics remain available. Capture does not require DHCP/IP connectivity.
 
@@ -61,14 +61,14 @@ Completed batch bodies contain consecutive records, with no count prefix or padd
 | 0 | 4 | Record sequence, unsigned little-endian |
 | 4 | 8 | Timestamp in microseconds since device boot, unsigned little-endian |
 | 12 | 2 | Original Ethernet frame length, unsigned little-endian |
-| 14 | 2 | Captured prefix length, unsigned little-endian, at most 256 |
+| 14 | 2 | Captured prefix length, unsigned little-endian, at most 384 |
 | 16 | 1 | Direction: `0` RX, `1` TX |
 | 17 | 1 | Flags: bit 0 means prefix truncated; other bits reserved |
 | 18 | variable | Captured raw Ethernet prefix |
 
-Validate that the complete record header is present, `capturedLength <= 256`, `capturedLength <= originalLength`, the direction is 0 or 1, only known flag bits are set, and the record bytes fit within the remaining batch. Reject malformed batches without unbounded allocation or reads. `originalLength` is the RX length reported by the driver or the TX buffer length submitted by software; it excludes Ethernet FCS. On TX, the MAC can add Ethernet padding to short frames, so this value does not necessarily equal the on-wire frame length. RX timestamps are software observation times; TX timestamps are taken just before the MAC transmit attempt, and a TX record is observed/enqueued only when that attempt returns `ESP_OK`. Because TX is queued after the transmit attempt succeeds, record sequence order and timestamp order can differ; sort by timestamp only if the UI needs a time-ordered view, and preserve sequence for continuity diagnostics. These are software timestamps, not wire-time or hardware timestamps. There is no wall-clock origin in the record.
+Validate that the complete record header is present, `capturedLength <= 384`, `capturedLength <= originalLength`, the direction is 0 or 1, only known flag bits are set, and the record bytes fit within the remaining batch. The largest encoded record is 402 bytes: 18 metadata bytes plus 384 captured bytes. Reject malformed batches without unbounded allocation or reads. `originalLength` is the RX length reported by the driver or the TX buffer length submitted by software; it excludes Ethernet FCS. On TX, the MAC can add Ethernet padding to short frames, so this value does not necessarily equal the on-wire frame length. RX timestamps are software observation times; TX timestamps are taken just before the MAC transmit attempt, and a TX record is observed/enqueued only when that attempt returns `ESP_OK`. Because TX is queued after the transmit attempt succeeds, record sequence order and timestamp order can differ; sort by timestamp only if the UI needs a time-ordered view, and preserve sequence for continuity diagnostics. These are software timestamps, not wire-time or hardware timestamps. There is no wall-clock origin in the record.
 
-The prefix limit is fixed and may end within a protocol header or contain payload bytes. Mark a packet truncated when the record flag is set or when captured and original lengths show bytes are missing. Decode only fields safely present in the captured bytes. Never infer absent transport fields or parse application payloads. Handle VLAN tags, IPv4/IPv6 extension chains and fragments with strict bounds; malformed, unsupported, or incomplete headers should remain visible as undecoded records rather than causing parsing past the prefix.
+The prefix limit is fixed and may end within a protocol header or contain payload bytes. Mark a packet truncated when the record flag is set or when captured and original lengths show bytes are missing. Decode only fields safely present in the captured bytes. DHCPv4, DHCPv6, LLDP, and CDP TLV decoding must stay within the captured prefix and mark incomplete values; it cannot recover bytes beyond the prefix. Never infer absent transport fields. Handle VLAN tags, IPv4/IPv6 extension chains and fragments with strict bounds; malformed, unsupported, or incomplete headers should remain visible as undecoded records rather than causing parsing past the prefix.
 
 ## Capture lifecycle and loss reporting
 

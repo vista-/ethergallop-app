@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import '../data/ble/generated/report.pb.dart' as pb;
 
+const addressWait = Duration(seconds: 8);
+
 /// A point-in-time view. Published messages are frozen at the BLE boundary.
 class EtherGallopReport {
   const EtherGallopReport({
@@ -72,6 +74,18 @@ String portalStatus(pb.Portal p) {
     _ => 'Unknown',
   };
 }
+
+// Older firmware used fixed targets and omitted them from the report.
+String internetPingTarget(pb.Family family, {required bool ipv6}) {
+  if (family.pingTarget.isNotEmpty) return family.pingTarget;
+  return ipv6 ? '2606:4700:4700::1111' : '1.1.1.1';
+}
+
+String dnsTarget(pb.Family family) =>
+    family.dnsTcpHost.isEmpty ? 'google.com' : family.dnsTcpHost;
+
+String testUptime(pb.Family family) =>
+    '${(family.startedMs.toInt() / 1000).toStringAsFixed(3)} s';
 
 String familyStatus(pb.Family? f) => switch (f?.state) {
   pb.Family_State.PENDING => 'In progress',

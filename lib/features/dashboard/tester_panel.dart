@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:ethergallop/domain/tester_identity.dart';
 
@@ -13,7 +14,17 @@ import 'package:ethergallop/features/dashboard/dashboard_common.dart';
 /// Shows tester status and available connection actions.
 class ConnectionPanel extends StatefulWidget {
   /// Creates a panel for [client].
-  const ConnectionPanel({super.key, required this.client});
+  const ConnectionPanel({
+    super.key,
+    required this.client,
+    this.lookup = InternetAddress.lookup,
+  });
+
+  final Future<List<InternetAddress>> Function(
+    String host, {
+    required InternetAddressType type,
+  })
+  lookup;
 
   /// Client that supplies connection state and actions.
   final EtherGallopClient client;
@@ -25,6 +36,27 @@ class ConnectionPanel extends StatefulWidget {
 class _ConnectionPanelState extends State<ConnectionPanel> {
   final _nameController = TextEditingController();
   final _pinController = TextEditingController();
+  final _targets = {
+    for (final target in DiagnosticTarget.values)
+      target: TextEditingController(),
+  };
+
+  final _pingFocus = {
+    DiagnosticTarget.ipv4: FocusNode(),
+    DiagnosticTarget.ipv6: FocusNode(),
+  };
+  final _pending = <DiagnosticTarget, Object>{};
+  final _failed = <DiagnosticTarget>{};
+
+  bool get _hasTargets => client.report?.identity?.pingIpv4.isNotEmpty == true;
+
+  Map<DiagnosticTarget, String> get _targetChanges => {
+    if (_hasTargets)
+      for (final entry in _targets.entries)
+        if (entry.value.text != entry.key.value(client.report!.identity!))
+          entry.key: entry.value.text,
+  };
+
   bool _expanded = false;
   bool _saving = false;
   bool _disconnecting = false;
@@ -43,6 +75,11 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   @override
   void initState() {
     super.initState();
+    for (final entry in _pingFocus.entries) {
+      entry.value.addListener(() {
+        if (!entry.value.hasFocus) _resolvePing(entry.key);
+      });
+    }
     _last = _visibleState;
     _wasConnected = client.status == DeviceStatus.connected;
     client.addListener(_handleClientChange);
@@ -66,9 +103,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     _last = next;
     final connected = client.status == DeviceStatus.connected;
     if (!connected && _wasConnected) {
-      _draftInitialized = false;
-      _editingDeviceName = null;
-      _pinController.clear();
+      _resetDraft();
     }
     if (connected && !_wasConnected) {
       final identity = client.deviceName;
@@ -99,11 +134,10 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
       _last = _visibleState;
       oldWidget.client.removeListener(_handleClientChange);
       widget.client.addListener(_handleClientChange);
-      _draftInitialized = false;
-      _editingDeviceName = null;
+      _resetDraft();
       _saveWarning = false;
-      _pinController.clear();
       _wasConnected = client.status == DeviceStatus.connected;
+      if (_wasConnected && _expanded) _initializeDraftFromReport();
     }
   }
 
@@ -112,10 +146,21 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     return reportName is String && reportName.isNotEmpty ? reportName : null;
   }
 
+  void _resetDraft() {
+    _pending.clear();
+    _failed.clear();
+    _draftInitialized = false;
+    _editingDeviceName = null;
+    _pinController.clear();
+  }
+
   void _initializeDraftFromReport() {
     final name = _reportedTesterName;
     if (name == null) return;
     _nameController.text = name;
+    for (final entry in _targets.entries) {
+      entry.value.text = entry.key.value(client.report!.identity!);
+    }
     _pinController.clear();
     _draftInitialized = true;
     _editingDeviceName = client.deviceName;
@@ -124,9 +169,49 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
   @override
   void dispose() {
     client.removeListener(_handleClientChange);
+    for (final node in _pingFocus.values) {
+      node.dispose();
+    }
+    for (final controller in _targets.values) {
+      controller.dispose();
+    }
     _nameController.dispose();
     _pinController.dispose();
     super.dispose();
+  }
+
+  Future<void> _resolvePing(DiagnosticTarget target) async {
+    final field = _targets[target]!;
+    final host = field.text;
+    if (!_draftInitialized ||
+        !_hasTargets ||
+        _pending.containsKey(target) ||
+        !DiagnosticTarget.host.valid(host)) {
+      return;
+    }
+    // A second edit can start another lookup for the same hostname.
+    final request = Object();
+    setState(() => _pending[target] = request);
+    final type = target == DiagnosticTarget.ipv4
+        ? InternetAddressType.IPv4
+        : InternetAddressType.IPv6;
+    String? address;
+    try {
+      final answers = await widget
+          .lookup(host, type: type)
+          .timeout(const Duration(seconds: 5));
+      address = answers.map((ip) => ip.address).where(target.valid).firstOrNull;
+    } on SocketException {
+      // Treat resolver errors like an empty answer.
+    } on TimeoutException {
+      // The system resolver may still finish after this deadline.
+    }
+    if (!mounted || _pending[target] != request) return;
+    setState(() {
+      _pending.remove(target);
+      field.text = address ?? '';
+      if (address == null) _failed.add(target);
+    });
   }
 
   Future<void> _save() async {
@@ -148,6 +233,26 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     });
     try {
       final nameChanged = name != _reportedTesterName;
+      final savingClient = client;
+      for (final entry in _targetChanges.entries) {
+        final saved = await savingClient.setDiagnosticTarget(
+          entry.key,
+          entry.value,
+        );
+        if (!mounted || savingClient != client) return;
+        if (!saved) {
+          setState(() {
+            _saving = false;
+            _editError =
+                client.errorMessage ?? 'Could not save ${entry.key.label}.';
+          });
+          return;
+        }
+      }
+      if (!nameChanged && pin.isEmpty) {
+        setState(() => _saving = false);
+        return;
+      }
       final ok = nameChanged && pin.isNotEmpty
           ? await client.setNameAndPin(name, pin)
           : nameChanged
@@ -261,6 +366,7 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
         ? dashboardErrorColor(context)
         : dashboardMutedColor(context);
     final testerName = _reportedTesterName ?? 'Loading tester details…';
+    final mac = client.report?.identity?.ethernetMac;
     final statusText = connected
         ? testerName
         : scanning
@@ -275,13 +381,18 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
 
     final name = _nameController.text;
     final pin = _pinController.text;
+    final changes = _targetChanges;
     final dirty =
         name.isNotEmpty &&
         ((_reportedTesterName != null && name != _reportedTesterName) ||
-            pin.isNotEmpty);
+            pin.isNotEmpty ||
+            changes.isNotEmpty);
     final valid = validTesterName(name) && (pin.isEmpty || validTesterPin(pin));
+    final validTargets = changes.entries.every((e) => e.key.valid(e.value));
     final canSave =
         valid &&
+        !client.otaBusy &&
+        validTargets &&
         dirty &&
         _reportedTesterName != null &&
         !_saving &&
@@ -350,9 +461,13 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
           if (reconnecting) ...[
             const SizedBox(height: 8),
             Text(
-              'Will retry automatically.',
+              'Retrying for up to 30 minutes.',
               style: dashboardBodyTextStyle(context)
                   .copyWith(color: dashboardMutedColor(context)),
+            ),
+            DashboardActionButton(
+              onPressed: _disconnecting || client.otaBusy ? null : _disconnect,
+              child: const Text('Disconnect'),
             ),
           ],
           if (_saveWarning) ...[
@@ -431,6 +546,13 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                 ),
               ],
             ),
+            if (mac != null && mac.isNotEmpty)
+              DashboardDataRow(
+                label: 'Ethernet MAC',
+                value: mac
+                    .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+                    .join(':'),
+              ),
             if (!client.otaSupported) ...[
               const SizedBox(height: 4),
               Text(
@@ -515,6 +637,43 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
               key: const ValueKey('tester-pin-field'),
               obscure: true,
             ),
+            if (_hasTargets) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Diagnostic targets',
+                style: dashboardBodyTextStyle(context)
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                'Enter an IP or domain for ping. Your phone converts ping '
+                'domains to fixed IPs. Changes apply on the next run.',
+                style: dashboardBodyTextStyle(context)
+                    .copyWith(color: dashboardMutedColor(context)),
+              ),
+              for (final entry in _targets.entries) ...[
+                const SizedBox(height: 8),
+                _settingsField(
+                  context,
+                  entry.key.label,
+                  entry.value,
+                  key: ValueKey('tester-${entry.key.command}-field'),
+                  target: entry.key,
+                ),
+                if (_targetMessage(entry.key, entry.value.text)
+                    case final message?)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      message,
+                      style: dashboardBodyTextStyle(context).copyWith(
+                        color: _pending.containsKey(entry.key)
+                            ? dashboardMutedColor(context)
+                            : dashboardErrorColor(context),
+                      ),
+                    ),
+                  ),
+              ],
+            ],
             if (_editError != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -636,50 +795,94 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     );
   }
 
+  String? _targetMessage(DiagnosticTarget target, String text) {
+    if (_pending.containsKey(target)) return 'Resolving domain…';
+    if (_failed.contains(target)) {
+      return 'Could not resolve an ${target == DiagnosticTarget.ipv4 ? "IPv4" : "IPv6"} address. Enter another domain or IP.';
+    }
+    if (target.valid(text)) return null;
+    if (target == DiagnosticTarget.host) {
+      return 'Enter a hostname without a URL or port.';
+    }
+    if (DiagnosticTarget.host.valid(text)) return null;
+    return 'Enter a unicast ${target == DiagnosticTarget.ipv4 ? "IPv4" : "IPv6"} address or a domain.';
+  }
+
   Widget _settingsField(
     BuildContext context,
     String label,
     TextEditingController controller, {
     required Key key,
     bool obscure = false,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(label, style: dashboardBodyTextStyle(context)),
-      const SizedBox(height: 4),
-      dashboardUsesMaterial(context)
-          ? material.TextField(
-              key: key,
-              controller: controller,
-              obscureText: obscure,
-              keyboardType: obscure ? TextInputType.number : TextInputType.text,
-              maxLength: obscure ? 6 : 32,
-              onChanged: (_) => setState(() {}),
-              onTapOutside: (_) =>
-                  FocusManager.instance.primaryFocus?.unfocus(),
-              decoration: material.InputDecoration(
-                hintText: obscure ? '••••••' : null,
-                counterText: '',
-                isDense: true,
-                border: const material.OutlineInputBorder(),
-                contentPadding: const EdgeInsets.symmetric(
+    DiagnosticTarget? target,
+  }) {
+    void changed(String _) {
+      setState(() {
+        _pending.remove(target);
+        _failed.remove(target);
+      });
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: dashboardBodyTextStyle(context)),
+        const SizedBox(height: 4),
+        dashboardUsesMaterial(context)
+            ? material.TextField(
+                key: key,
+                controller: controller,
+                focusNode: _pingFocus[target],
+                obscureText: obscure,
+                keyboardType: obscure
+                    ? TextInputType.number
+                    : TextInputType.text,
+                enabled: !_saving && !client.otaBusy,
+                autocorrect: target == null && !obscure,
+                maxLength: target != null
+                    ? null
+                    : obscure
+                    ? 6
+                    : 32,
+                onChanged: changed,
+                onTapOutside: (_) =>
+                    FocusManager.instance.primaryFocus?.unfocus(),
+                decoration: material.InputDecoration(
+                  hintText: obscure ? '••••••' : null,
+                  counterText: '',
+                  isDense: true,
+                  border: const material.OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              )
+            : CupertinoTextField(
+                key: key,
+                controller: controller,
+                focusNode: _pingFocus[target],
+                obscureText: obscure,
+                placeholder: obscure ? '••••••' : null,
+                keyboardType: obscure
+                    ? TextInputType.number
+                    : TextInputType.text,
+                enabled: !_saving && !client.otaBusy,
+                autocorrect: target == null && !obscure,
+                maxLength: target != null
+                    ? null
+                    : obscure
+                    ? 6
+                    : 32,
+                onChanged: changed,
+                onTapOutside: (_) =>
+                    FocusManager.instance.primaryFocus?.unfocus(),
+                padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 10,
                 ),
               ),
-            )
-          : CupertinoTextField(
-              key: key,
-              controller: controller,
-              obscureText: obscure,
-              placeholder: obscure ? '••••••' : null,
-              keyboardType: obscure ? TextInputType.number : TextInputType.text,
-              maxLength: obscure ? 6 : 32,
-              onChanged: (_) => setState(() {}),
-              onTapOutside: (_) =>
-                  FocusManager.instance.primaryFocus?.unfocus(),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            ),
-    ],
-  );
+      ],
+    );
+  }
 }

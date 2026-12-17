@@ -166,6 +166,8 @@ void main() {
 
 /// Gives previews fixed tester data without Bluetooth hardware.
 class _PreviewClient extends EtherGallopClient {
+  static const _address = '2001:db8:1::bcf9:fcff:fecc:2349';
+
   final _report = EtherGallopReport(
     connection: pb.Connection(
       enabled: true,
@@ -186,8 +188,8 @@ class _PreviewClient extends EtherGallopClient {
       ),
       ipv6: pb.Ipv6(
         addressId: 12,
-        address: '2001:db8::10',
-        linkLocalAddress: 'fe80::10',
+        address: _address,
+        linkLocalAddress: 'fe80::bcf9:fcff:fecc:2349',
         router: 'fe80::1',
         routerLifetimeS: 1800,
         raSeen: true,
@@ -204,6 +206,7 @@ class _PreviewClient extends EtherGallopClient {
       portDescription: 'Ethernet 1/12'.codeUnits,
       systemDescription: 'Lab switch'.codeUnits,
       pvid: 20,
+      vlanName: 'Office'.codeUnits,
     ),
     ptp: pb.Ptp(
       addressId: 11,
@@ -243,7 +246,8 @@ class _PreviewClient extends EtherGallopClient {
       timestampMode: 'software/receive-task',
     ),
     ipv4: completeFamily(11, 1),
-    ipv6: completeFamily(12, 2, ipv6: true),
+    ipv6: completeFamily(12, 2, ipv6: true)
+      ..externalIp.address = _address.codeUnits,
   );
 
   late final _records = [

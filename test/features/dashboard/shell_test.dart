@@ -12,6 +12,8 @@ import '../../fixtures/fake_tester_client.dart';
 
 void main() {
   testWidgets('shows tester dashboard and starts a scan', (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -25,7 +27,10 @@ void main() {
     expect(find.text('Connectivity'), findsOneWidget);
     expect(find.text('Flush Address'), findsOneWidget);
     expect(find.text('DHCP IP'), findsOneWidget);
-    expect(find.text('IPv4 tests'), findsOneWidget);
+    for (final heading in ['IPv4 tests', 'IPv6 tests']) {
+      final label = tester.widget<Text>(find.text(heading));
+      expect(label.style!.color!.toARGB32(), 0xffffffff);
+    }
     expect(find.text('No tester connected'), findsOneWidget);
     expect(
       tester
@@ -146,6 +151,7 @@ void main() {
           systemName: 'Switch'.codeUnits,
           portDescription: 'Port 1'.codeUnits,
           pvid: 10,
+          vlanName: 'Office'.codeUnits,
           ttlS: 120,
         ),
       );
@@ -157,8 +163,13 @@ void main() {
     );
     expect(dashboardScroll.padding, const EdgeInsets.fromLTRB(20, 20, 20, 100));
     await tester.ensureVisible(find.text('LLDP neighbor'));
+    expect(find.text('Office'), findsOneWidget);
+    final vlanTop = tester.getTopLeft(find.text('VLAN ID')).dy;
     await tester.tap(find.text('LLDP neighbor'));
     await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('VLAN ID')).dy, vlanTop);
+    expect(find.text('Office'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Description')).dy, greaterThan(vlanTop));
     await tester.drag(
       find.byType(SingleChildScrollView).first,
       const Offset(0, -2000),
@@ -418,6 +429,55 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   });
 
+  testWidgets('editing a target keeps previous run targets and the connection', (
+    tester,
+  ) async {
+    final client = FakeTesterClient()
+      ..currentStatus = DeviceStatus.connected
+      ..currentReport = EtherGallopReport(
+        identity: pb.Identity(
+          deviceName: 'Bench Tester',
+          pingIpv4: '1.1.1.1',
+          pingIpv6: '2606:4700:4700::1111',
+          dnsTcpHost: 'google.com',
+        ),
+        ipv4: pb.Family(
+          state: pb.Family_State.COMPLETE,
+          pingTarget: '192.0.2.1',
+          dnsTcpHost: 'old.example',
+        ),
+      );
+    await tester.pumpWidget(
+      MyApp(platform: TargetPlatform.iOS, client: client),
+    );
+    expect(find.text('Internet ping'), findsOneWidget);
+    expect(find.text('DNS TCP :80'), findsOneWidget);
+    await tester.tap(find.byTooltip('Expand tester details'));
+    await tester.pumpAndSettle();
+    expect(find.text('IPv4 ping'), findsOneWidget);
+    expect(find.text('IPv6 ping'), findsOneWidget);
+    expect(find.text('DNS/TCP :80 test target'), findsOneWidget);
+    final host = find.byKey(const ValueKey('tester-set_dns80-field'));
+    await tester.ensureVisible(host);
+    await tester.enterText(host, 'lab.example');
+    await tester.pump();
+    final save = find.byKey(const ValueKey('tester-save-button'));
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(client.targetWrites, ['set_dns80 lab.example']);
+    expect(client.identityPinCalls, isEmpty);
+    expect(client.disconnectCalls, 0);
+    await tester.ensureVisible(find.text('IP diagnostics'));
+    await tester.tap(find.text('IP diagnostics'));
+    await tester.pumpAndSettle();
+    expect(find.text('Internet ping'), findsOneWidget);
+    expect(find.text('192.0.2.1'), findsOneWidget);
+    expect(find.text('DNS Ping'), findsOneWidget);
+    expect(find.text('old.example'), findsOneWidget);
+  });
+
   testWidgets('tester identity waits for Save and warns before disconnect', (
     tester,
   ) async {
@@ -438,6 +498,7 @@ void main() {
     await tester.tap(find.byTooltip('Expand tester details'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Diagnostic targets'), findsNothing);
     expect(find.text('Bench Tester'), findsNWidgets(2));
     expect(
       find.byWidgetPredicate(
@@ -446,6 +507,7 @@ void main() {
       findsNothing,
     );
     expect(find.text('Board rev 2'), findsOneWidget);
+    expect(find.text('Ethernet MAC'), findsNothing);
     expect(find.text('1.4.0'), findsOneWidget);
     final name = find.byKey(const ValueKey('tester-name-field'));
     final pin = find.byKey(const ValueKey('tester-pin-field'));
@@ -939,10 +1001,10 @@ void main() {
       const ValueKey('stun-packet-distribution-bar'),
     );
     expect(tester.getSize(summaryLossBar).width, greaterThan(180));
-    final summaryLabel = tester.widget<Text>(find.text('Google DNS + TCP'));
+    final summaryLabel = tester.widget<Text>(find.text('DNS TCP :80'));
     expect(summaryLabel.maxLines, 1);
     expect(summaryLabel.softWrap, isFalse);
-    expect(tester.getSize(find.text('Google DNS + TCP')).height, lessThan(25));
+    expect(tester.getSize(find.text('DNS TCP :80')).height, lessThan(25));
     expect(
       tester.widget<Text>(find.text('50.0%')).style!.color,
       CupertinoColors.systemYellow.resolveFrom(
@@ -950,8 +1012,8 @@ void main() {
       ),
     );
     expect(find.text('Failed'), findsOneWidget);
-    expect(find.text('Google DNS + TCP'), findsOneWidget);
-    expect(find.text('Google ping'), findsNothing);
+    expect(find.text('DNS TCP :80'), findsOneWidget);
+    expect(find.text('DNS Ping'), findsNothing);
     expect(find.text('2.5 ms'), findsOneWidget);
     expect(find.text('25.0 ms'), findsOneWidget);
     await tester.tap(find.text('IP diagnostics'));
@@ -980,11 +1042,15 @@ void main() {
     expect(find.text('RTT range'), findsNWidgets(4));
     expect(find.text('Jitter'), findsNWidgets(4));
     expect(find.text('2/4 received · 50.0% loss'), findsOneWidget);
-    expect(find.text('Google TCP :80'), findsOneWidget);
-    final tcpLabel = tester.widget<Text>(find.text('Google TCP :80'));
+    expect(find.text('DNS TCP :80'), findsOneWidget);
+    expect(find.text('Internet ping'), findsOneWidget);
+    expect(find.text('1.1.1.1'), findsOneWidget);
+    expect(find.text('DNS Ping'), findsOneWidget);
+    expect(find.text('google.com'), findsOneWidget);
+    final tcpLabel = tester.widget<Text>(find.text('DNS TCP :80'));
     expect(tcpLabel.maxLines, 1);
     expect(tcpLabel.softWrap, isFalse);
-    expect(tester.getSize(find.text('Google TCP :80')).height, lessThan(25));
+    expect(tester.getSize(find.text('DNS TCP :80')).height, lessThan(25));
     final tcpStatus = tester.widget<Text>(find.text('Failed').last);
     expect(
       tcpStatus.style!.color,
@@ -1014,7 +1080,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Google DNS and TCP summary follows TCP result status', (
+  testWidgets('DNS TCP :80 summary follows TCP result status', (
     tester,
   ) async {
     final client = FakeTesterClient();
@@ -1037,7 +1103,7 @@ void main() {
       MyApp(platform: TargetPlatform.iOS, client: client),
     );
     final tcpSummary = find
-        .ancestor(of: find.text('Google DNS + TCP'), matching: find.byType(Row))
+        .ancestor(of: find.text('DNS TCP :80'), matching: find.byType(Row))
         .first;
     expect(
       find.descendant(of: tcpSummary, matching: find.text('Waiting')),

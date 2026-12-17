@@ -289,7 +289,7 @@ void main() {
         ],
       ),
     );
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     client.publish(
       pb.Route(
         runId: 4,
@@ -302,6 +302,8 @@ void main() {
     await tester.pump();
 
     final report = controller.cliReport;
+    controller.stopPing();
+    expect(controller.pingRunning, isFalse);
     expect(report.indexOf('MTR to'), lessThan(report.indexOf('Ping to')));
     expect(
       report.indexOf('icmp_seq=1'),

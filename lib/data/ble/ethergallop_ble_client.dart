@@ -123,6 +123,8 @@ abstract class EtherGallopClient extends ChangeNotifier {
   /// Saves name and PIN in one command and disconnects after acceptance.
   Future<bool> setNameAndPin(String name, String pin);
 
+  Future<bool> setDiagnosticTarget(DiagnosticTarget target, String value);
+
   /// Starts network diagnostics on the tester.
   Future<void> runDiagnostics();
 
@@ -256,6 +258,57 @@ class EtherGallopBleClient extends EtherGallopClient {
   StreamSubscription<ConnectionStateUpdate>? _connectionSubscription;
   StreamSubscription<CharacteristicValue>? _reportSubscription;
   Timer? _reconnectTimer;
+  Timer? _offlineTimer;
+  DateTime? _offlineUntil;
+  bool _expired = false;
+
+  DateTime? get offlineUntil => _offlineUntil;
+
+  bool get monitoring =>
+      _ready ||
+      (_status == DeviceStatus.reconnecting &&
+          _activeDeviceId != null &&
+          _activeDeviceId == _lastDeviceId);
+
+  void _startOfflineWindow() {
+    if (_offlineUntil != null) return;
+    const limit = Duration(minutes: 30);
+    _offlineUntil = DateTime.now().add(limit);
+    _offlineTimer = Timer(limit, _expireReconnect);
+  }
+
+  void _clearOfflineWindow() {
+    _offlineTimer?.cancel();
+    _offlineUntil = null;
+    _expired = false;
+  }
+
+  bool _pastDeadline() {
+    if (_offlineUntil == null || DateTime.now().isBefore(_offlineUntil!)) {
+      return false;
+    }
+    _expireReconnect();
+    return true;
+  }
+
+  void _expireReconnect() {
+    _intent++;
+    _connectionGeneration++;
+    _resetAttempt();
+    _expired = true;
+    _activeDeviceId = null;
+    _status = DeviceStatus.disconnected;
+    unawaited(_connectionSubscription?.cancel());
+    _connectionSubscription = null;
+    _setError('Tester offline for 30 minutes. Automatic reconnect paused.');
+  }
+
+  void resumeMonitoring() {
+    _pastDeadline();
+    if (!_expired) return;
+    _expired = false;
+    if (_bluetoothStatus == BleStatus.ready) unawaited(_tryAutoReconnect());
+  }
 
   @override
   DeviceStatus get status => _status;
@@ -331,9 +384,18 @@ class EtherGallopBleClient extends EtherGallopClient {
       },
     );
     _statusSubscription = _ble.statusStream.listen((status) {
+      final previous = _bluetoothStatus;
       _bluetoothStatus = status;
       if (status == BleStatus.ready) {
-        unawaited(_tryAutoReconnect());
+        if (_status == DeviceStatus.reconnecting &&
+            previous == BleStatus.poweredOff &&
+            _activeDeviceId != null) {
+          unawaited(
+            _retryConnection(_activeDeviceId!, _deviceName ?? 'EtherGallop'),
+          );
+        } else {
+          unawaited(_tryAutoReconnect());
+        }
       } else if (status == BleStatus.poweredOff ||
           status == BleStatus.unauthorized ||
           status == BleStatus.unsupported) {
@@ -343,7 +405,8 @@ class EtherGallopBleClient extends EtherGallopClient {
           unawaited(stopScan());
         } else if (_activeDeviceId case final id?
             when _status == DeviceStatus.connected ||
-                _status == DeviceStatus.connecting) {
+                _status == DeviceStatus.connecting ||
+                _status == DeviceStatus.reconnecting) {
           _connectionLost(
             _deviceName ?? 'EtherGallop',
             id,
@@ -384,7 +447,8 @@ class EtherGallopBleClient extends EtherGallopClient {
   String? _identityDisconnectMessage;
 
   Future<void> _tryAutoReconnect() async {
-    if (_autoReconnectPermissionPending ||
+    if (_expired ||
+        _autoReconnectPermissionPending ||
         _status != DeviceStatus.disconnected ||
         _lastDeviceId == null) {
       return;
@@ -513,6 +577,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     if (otaBusy) return;
     final intent = ++_intent;
     if (!await _ensureConnectPermission() || intent != _intent) return;
+    _clearOfflineWindow();
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _identityDisconnectPending = false;
@@ -548,6 +613,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     _status = reconnecting
         ? DeviceStatus.reconnecting
         : DeviceStatus.connecting;
+    if (reconnecting) _startOfflineWindow();
     _report = null;
     _errorMessage = null;
 
@@ -571,11 +637,11 @@ class EtherGallopBleClient extends EtherGallopClient {
               _otaCompressedDataUuid,
             ],
           },
-          connectionTimeout: const Duration(seconds: 20),
+          connectionTimeout: monitoring ? null : const Duration(seconds: 20),
         )
         .listen(
           (update) {
-            if (generation != _connectionGeneration) return;
+            if (generation != _connectionGeneration || _pastDeadline()) return;
             _trace('connect[$generation]: ${update.connectionState}');
             if (update.connectionState == DeviceConnectionState.connected) {
               _reconnectTimer?.cancel();
@@ -604,6 +670,7 @@ class EtherGallopBleClient extends EtherGallopClient {
     Object? failure, {
     bool disconnected = false,
   }) {
+    final wasReady = _ready;
     if (!_identityDisconnectPending) _connectionGeneration++;
     _cleanupDisconnectedConnection();
     if (_identityDisconnectPending) {
@@ -620,10 +687,11 @@ class EtherGallopBleClient extends EtherGallopClient {
     _errorMessage = failure == null
         ? 'Disconnected from $name. Retrying automatically.'
         : _connectionFailureMessage(name, failure, disconnected: disconnected);
-    _scheduleReconnect(id, name);
+    _scheduleReconnect(id, name, immediate: wasReady && !otaBusy);
   }
 
   void _resetAttempt() {
+    _clearOfflineWindow();
     _identityDisconnectPending = false;
     _identityDisconnectObserved = false;
     _identityDisconnectMessage = null;
@@ -649,6 +717,7 @@ class EtherGallopBleClient extends EtherGallopClient {
   @override
   Future<void> disconnect() async {
     if (otaBusy) return;
+    _clearOfflineWindow();
     final intent = ++_intent;
     _identityDisconnectPending = false;
     _identityDisconnectObserved = false;
@@ -667,6 +736,26 @@ class EtherGallopBleClient extends EtherGallopClient {
     _connectionSubscription = null;
     await _clearSavedDeviceId();
     notifyListeners();
+  }
+
+  @override
+  Future<bool> setDiagnosticTarget(DiagnosticTarget target, String value) {
+    final identity = report?.identity;
+    if (otaBusy ||
+        _identityDisconnectPending ||
+        identity == null ||
+        target.value(identity).isEmpty ||
+        !target.valid(value)) {
+      _setError(
+        'Cannot update ${target.label}. Check the value and tester status.',
+      );
+      return Future.value(false);
+    }
+    return _command(
+      '${target.command} $value',
+      'update ${target.label}',
+      expect: 2,
+    );
   }
 
   @override
@@ -780,41 +869,60 @@ class EtherGallopBleClient extends EtherGallopClient {
     }
   }
 
-  void _scheduleReconnect(String id, String name) {
+  void _scheduleReconnect(String id, String name, {bool immediate = false}) {
     if (_activeDeviceId != id || _status == DeviceStatus.scanning) {
       return;
     }
-    if (_bluetoothStatus == BleStatus.unauthorized) {
+    if (_bluetoothStatus == BleStatus.unauthorized ||
+        _bluetoothStatus == BleStatus.unsupported) {
+      _clearOfflineWindow();
       _status = DeviceStatus.disconnected;
       _errorMessage = _bluetoothStatusMessage(_bluetoothStatus);
       notifyListeners();
       return;
     }
     _status = DeviceStatus.reconnecting;
-    _reconnectTimer ??= Timer(const Duration(seconds: 5), () {
-      _reconnectTimer = null;
-      if (_activeDeviceId != id || _status != DeviceStatus.reconnecting) {
-        return;
-      }
-      if (_bluetoothStatus != BleStatus.ready) {
-        _scheduleReconnect(id, name);
-        return;
-      }
-      unawaited(_retryConnection(id, name));
-    });
+    _startOfflineWindow();
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    if (_bluetoothStatus == BleStatus.poweredOff) {
+      notifyListeners();
+      return;
+    }
+    _reconnectTimer = Timer(
+      immediate ? Duration.zero : const Duration(seconds: 5),
+      () {
+        _reconnectTimer = null;
+        if (_activeDeviceId != id || _status != DeviceStatus.reconnecting) {
+          return;
+        }
+        if (_bluetoothStatus != BleStatus.ready) {
+          _scheduleReconnect(id, name);
+          return;
+        }
+        unawaited(_retryConnection(id, name));
+      },
+    );
     notifyListeners();
   }
 
   Future<void> _retryConnection(String id, String name) async {
+    if (_pastDeadline()) return;
     final intent = _intent;
     final allowed = await _ensureConnectPermission();
     if (intent != _intent) return;
     if (!allowed) {
+      _clearOfflineWindow();
       _status = DeviceStatus.disconnected;
       notifyListeners();
       return;
     }
-    if (_activeDeviceId != id || _status != DeviceStatus.reconnecting) return;
+    if (_activeDeviceId != id ||
+        _status != DeviceStatus.reconnecting ||
+        _bluetoothStatus != BleStatus.ready ||
+        _pastDeadline()) {
+      return;
+    }
     await _connect(id, name, reconnecting: true);
   }
 
@@ -862,6 +970,7 @@ class EtherGallopBleClient extends EtherGallopClient {
         if (generation != _connectionGeneration) return;
         _status = DeviceStatus.disconnected;
         _activeDeviceId = null;
+        _clearOfflineWindow();
         _setError(
           'Incompatible tester firmware. Use the matching app and Report v3 firmware.',
         );
@@ -944,6 +1053,8 @@ class EtherGallopBleClient extends EtherGallopClient {
       }
       if (_session != session) return;
       session.expectMissing();
+      if (_pastDeadline()) return;
+      _clearOfflineWindow();
       _securedGeneration = generation;
       _status = DeviceStatus.connected;
       if (early != null) {
@@ -1166,14 +1277,9 @@ class EtherGallopBleClient extends EtherGallopClient {
   bool _validRouteProbeHost(String host) {
     if (host.isEmpty || host.length > 253) return false;
     if (InternetAddress.tryParse(host) != null) return true;
-    final labels = host.endsWith('.')
-        ? host.substring(0, host.length - 1).split('.')
-        : host.split('.');
-    if (labels.isEmpty) return false;
-    final labelPattern = RegExp(
-      r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$',
+    return validHostLabels(
+      host.endsWith('.') ? host.substring(0, host.length - 1) : host,
     );
-    return labels.every((label) => labelPattern.hasMatch(label));
   }
 
   void _finishDiagnosticsRequest() {

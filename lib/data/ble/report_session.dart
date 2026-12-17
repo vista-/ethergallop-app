@@ -202,7 +202,14 @@ class ReportSession {
           v.ipv6.prefixLength <= 128 &&
           v.ipv6.linkLocalPrefixLength <= 128;
     }
-    if (id == 2) return validTesterName(s.identity.deviceName);
+    if (id == 2) {
+      final identity = s.identity;
+      final mac = identity.ethernetMac;
+      return (mac.isEmpty || mac.length == 6) &&
+          validTesterName(identity.deviceName) &&
+          (DiagnosticTarget.values.every((t) => t.value(identity).isEmpty) ||
+              DiagnosticTarget.values.every((t) => t.valid(t.value(identity))));
+    }
     if (c == null) return false;
     final v4 = c.ipv4.addressId;
     switch (id) {
@@ -275,6 +282,14 @@ class ReportSession {
 
 bool _validFamily(Family f, bool ipv4) {
   if (f.hasStartedMs() != (f.runId != 0)) return false;
+  if (f.pingTarget.isNotEmpty || f.dnsTcpHost.isNotEmpty) {
+    final direct = ipv4 ? DiagnosticTarget.ipv4 : DiagnosticTarget.ipv6;
+    if (f.runId == 0 ||
+        !direct.valid(f.pingTarget) ||
+        !DiagnosticTarget.host.valid(f.dnsTcpHost)) {
+      return false;
+    }
+  }
   if (f.addressId == 0) {
     return f.state == Family_State.NOT_APPLICABLE &&
         f.runId == 0 &&

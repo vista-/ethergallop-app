@@ -1,11 +1,11 @@
 # Report v3 inputs
 
-The firmware repository at revision `299b50e` owns the schema and test vectors. Copy `protocol/report.proto` and `docs/refactor/fixtures/report-v3.json` unchanged into this repository at `protocol/report.proto` and `test/fixtures/report-v3.json`. The JSON contains test frames and expectations only. The [wire contract](../docs/refactor/specs/report-v3.md) defines the BLE framing.
+The firmware repository owns the schema and test vectors. Copy `protocol/report.proto` and `docs/refactor/fixtures/report-v3.json` unchanged into this repository at `protocol/report.proto` and `test/fixtures/report-v3.json`. The JSON contains test frames and expectations only. The [wire contract](../docs/specs/report-v3.md) defines the BLE framing.
 
 | Input | SHA-256 |
 | --- | --- |
-| report.proto | `e96f80341469501573dbdc9b32bf0e1de8bcce8be1eb495918abeebf85ac04f8` |
-| report-v3.json | `d88e184197ae779deac75fae430b62f28bbeb7da4fa4ccb5675a954431fe877e` |
+| report.proto | `162ba398707adfb06786d01d4b9f2aa3085a888be432743e0af54c976a7a78ca` |
+| report-v3.json | `97cf43c700739eee7d138f63b418debf458ca85c8fbc944588755723b4170d71` |
 
 ## Regeneration
 

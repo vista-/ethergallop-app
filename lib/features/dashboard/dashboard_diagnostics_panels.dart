@@ -1,5 +1,3 @@
-import 'package:ethergallop/domain/ipv6_format.dart';
-
 import '../../data/ble/generated/report.pb.dart' as pb;
 
 import 'dart:async';
@@ -45,6 +43,9 @@ class DiagnosticsPanel extends StatelessWidget {
       (name: 'IPv4', family: report?.ipv4),
       (name: 'IPv6', family: report?.ipv6),
     ];
+
+    bool applicable(pb.Family? f) =>
+        f != null && f.state != pb.Family_State.NOT_APPLICABLE;
     return DashboardPanel(
       title: 'IP diagnostics',
       symbol: 'gauge.open.with.lines.needle.67percent.and.arrowtriangle',
@@ -53,28 +54,25 @@ class DiagnosticsPanel extends StatelessWidget {
       summary: Column(
         children: [
           for (final entry in families) ...[
+            if (entry.name == 'IPv6') dashboardFamilyDivider(context),
             DashboardDataRow(
               label: '${entry.name} tests',
+              isHeading: true,
               value: familyStatus(entry.family),
             ),
-            if (entry.family case final f?
-                when f.state != pb.Family_State.NOT_APPLICABLE) ...[
+            if (entry.family case final f? when applicable(f)) ...[
               _PingSummaryRow(label: 'Gateway ping', ping: f.pingGateway),
-              _PingSummaryRow(
-                label: entry.name == 'IPv4'
-                    ? '1.1.1.1 ping'
-                    : 'Cloudflare ping',
-                ping: f.ping1111,
-              ),
+              _PingSummaryRow(label: 'Internet ping', ping: f.ping1111),
               _TcpSummary(result: f.tcpGoogle80),
-              if (f.hasCaptivePortal())
-                DashboardDataRow(
-                  label: 'Captive portal',
-                  value: portalStatus(f.captivePortal),
-                ),
               if (f.hasStun()) _StunSummary(result: f.stun),
             ],
           ],
+          if (report?.ipv4 case final f?
+              when applicable(f) && f.hasCaptivePortal())
+            DashboardDataRow(
+              label: 'Captive portal',
+              value: portalStatus(f.captivePortal),
+            ),
         ],
       ),
       footer: Column(
@@ -119,20 +117,17 @@ class DiagnosticsPanel extends StatelessWidget {
           if (report?.ipv4 == null && report?.ipv6 == null)
             const DashboardEmptyDetail(text: 'No diagnostics report yet.'),
           for (final entry in families)
-            if (entry.family case final f?
-                when f.state != pb.Family_State.NOT_APPLICABLE) ...[
+            if (entry.family case final f? when applicable(f)) ...[
+              if (entry.name == 'IPv6' && applicable(report?.ipv4))
+                dashboardFamilyDivider(context),
               _DetailSectionTitle(title: entry.name),
               if (f.hasStartedMs())
-                DashboardDataRow(
-                  label: 'Uptime at pass',
-                  value: '${f.startedMs} ms',
-                ),
+                DashboardDataRow(label: 'Uptime at test', value: testUptime(f)),
               DashboardDataRow(
-                label: 'External IP',
+                label: 'External ${entry.name}',
+                keepValueTogether: entry.name == 'IPv6',
                 value: f.externalIp.state == pb.TestState.DONE
-                    ? dashboardText(
-                        formatIpv6Literal(observedText(f.externalIp.address)),
-                      )
+                    ? dashboardText(observedText(f.externalIp.address))
                     : testStatus(f.externalIp.state, f.externalIp.reason),
               ),
               DashboardDataRow(
@@ -143,13 +138,19 @@ class DiagnosticsPanel extends StatelessWidget {
               ),
               const _DetailSectionTitle(title: 'Gateway ping'),
               _PingRow(label: 'Results', ping: f.pingGateway),
-              _DetailSectionTitle(
-                title: entry.name == 'IPv4'
-                    ? '1.1.1.1 ping'
-                    : 'Cloudflare ping',
+              const _DetailSectionTitle(title: 'Internet ping'),
+              DashboardDataRow(
+                label: 'Target',
+                value: internetPingTarget(f, ipv6: entry.name == 'IPv6'),
+                keepValueTogether: true,
               ),
               _PingRow(label: 'Results', ping: f.ping1111),
-              const _DetailSectionTitle(title: 'Google ping'),
+              const _DetailSectionTitle(title: 'DNS Ping'),
+              DashboardDataRow(
+                label: 'Domain',
+                value: dnsTarget(f),
+                keepValueTogether: true,
+              ),
               _PingRow(label: 'Results', ping: f.pingGoogle),
               _TcpRow(result: f.tcpGoogle80),
               if (f.hasStun()) ...[
@@ -207,6 +208,10 @@ class LldpPanel extends StatelessWidget {
                       ? dashboardText(neighbor.pvid)
                       : 'Not advertised',
                 ),
+                DashboardDataRow(
+                  label: 'VLAN name',
+                  value: observedText(neighbor.vlanName),
+                ),
               ],
             ),
       child: neighbor == null
@@ -222,16 +227,20 @@ class LldpPanel extends StatelessWidget {
                   value: dashboardText(observedText(neighbor.portDescription)),
                 ),
                 DashboardDataRow(
-                  label: 'Description',
-                  value: dashboardText(
-                    observedText(neighbor.systemDescription),
-                  ),
-                ),
-                DashboardDataRow(
                   label: 'VLAN ID',
                   value: neighbor.hasPvid()
                       ? dashboardText(neighbor.pvid)
                       : 'Not advertised',
+                ),
+                DashboardDataRow(
+                  label: 'VLAN name',
+                  value: observedText(neighbor.vlanName),
+                ),
+                DashboardDataRow(
+                  label: 'Description',
+                  value: dashboardText(
+                    observedText(neighbor.systemDescription),
+                  ),
                 ),
                 DashboardDataRow(
                   label: 'TTL',
@@ -312,7 +321,7 @@ class _TcpRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ran = result.state == pb.TestState.DONE;
     final ok = ran && result.ok == true;
-    final label = 'Google TCP :${ran ? result.port : 80}';
+    final label = 'DNS TCP :${ran ? result.port : 80}';
     final value = !ran
         ? testStatus(result.state, result.reason)
         : ok
@@ -374,7 +383,7 @@ class _TcpSummary extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              'Google DNS + TCP',
+              'DNS TCP :80',
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,

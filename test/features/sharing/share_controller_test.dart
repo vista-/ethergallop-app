@@ -49,6 +49,18 @@ void main() {
     );
   });
 
+  test('status report clears the VLAN name when a new neighbor omits it', () {
+    final client = _Client()
+      ..reportValue = EtherGallopReport(
+        lldp: pb.Neighbor(vlanName: 'Office'.codeUnits),
+      );
+    final controller = ShareController(client: client, routeReport: () => '');
+    String status() => controller.markdown(tabIndex: 0, title: 'Status');
+    expect(status(), contains('VLAN name: Office'));
+    client.reportValue = EtherGallopReport(lldp: pb.Neighbor(pvid: 10));
+    expect(status(), contains('VLAN name: \n'));
+  });
+
   test('route Markdown keeps the CLI text block and empty text', () {
     final controller = ShareController(
       client: _Client(),

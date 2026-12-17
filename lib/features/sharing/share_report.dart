@@ -90,7 +90,7 @@ String statusMarkdown({
   for (final (name, f) in [('IPv4', report.ipv4), ('IPv6', report.ipv6)]) {
     out.writeln('\n### $name — ${familyStatus(f)}');
     if (f == null || f.state == pb.Family_State.NOT_APPLICABLE) continue;
-    if (f.hasStartedMs()) out.writeln('Uptime at pass: ${f.startedMs} ms');
+    if (f.hasStartedMs()) out.writeln('Uptime at test: ${testUptime(f)}');
     void probes(String label, pb.Probes p) {
       out.write('$label: ${testStatus(p.state, p.reason)}');
       if (p.state == pb.TestState.DONE) {
@@ -115,16 +115,18 @@ String statusMarkdown({
     if (f.hasCaptivePortal()) {
       out.writeln('Captive portal: ${portalStatus(f.captivePortal)}');
     }
-    probes('Cloudflare ping', f.ping1111);
-    probes('Google ping', f.pingGoogle);
+    final direct = internetPingTarget(f, ipv6: name == 'IPv6');
+    final host = dnsTarget(f);
+    probes('Internet ping ($direct)', f.ping1111);
+    probes('DNS Ping ($host)', f.pingGoogle);
     final t = f.tcpGoogle80;
     out.writeln(
-      'Google TCP: ${t.state == pb.TestState.DONE ? 'port ${t.port}, ${t.ok ? 'Success' : 'Failed'}, ${t.connectMs.toStringAsFixed(1)} ms' : testStatus(t.state, t.reason)}',
+      'DNS TCP :80 ($host): ${t.state == pb.TestState.DONE ? 'port ${t.port}, ${t.ok ? 'Success' : 'Failed'}, ${t.connectMs.toStringAsFixed(1)} ms' : testStatus(t.state, t.reason)}',
     );
     if (f.hasStun()) probes('STUN', f.stun);
     final e = f.externalIp;
     out.writeln(
-      'External IP: ${e.state == pb.TestState.DONE ? _display(observedText(e.address)) : testStatus(e.state, e.reason)}',
+      'External $name: ${e.state == pb.TestState.DONE ? _display(observedText(e.address)) : testStatus(e.state, e.reason)}',
     );
     final m = f.pmtud;
     out.writeln(
@@ -146,6 +148,7 @@ String statusMarkdown({
       'Description: ${markdownField(observedText(n.systemDescription))}',
     );
     out.writeln('VLAN ID: ${n.hasPvid() ? n.pvid : 'Not advertised'}');
+    out.writeln('VLAN name: ${markdownField(observedText(n.vlanName))}');
     out.writeln('TTL: ${n.ttlS} s');
   }
   return out.toString();

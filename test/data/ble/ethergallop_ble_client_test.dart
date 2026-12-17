@@ -7,8 +7,11 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:ethergallop/data/ble/ble_permission_gate.dart';
 import 'package:ethergallop/data/ble/ethergallop_ble_client.dart';
+import 'package:ethergallop/domain/tester_identity.dart';
 import 'package:ethergallop/data/ble/ota_protocol.dart';
 import 'package:ethergallop/data/ble/generated/report.pb.dart' as pb;
+import 'package:ethergallop/features/live_status/live_status.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 
 import '../../fixtures/report_frames.dart' show frame;
 import '../../fixtures/reports.dart';
@@ -43,6 +46,107 @@ void main() {
   tearDown(() {
     ReactiveBlePlatform.instance = previousPlatform;
   });
+
+  testWidgets(
+    'one saved connection expires after 30 minutes offline, resume re-arms it',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'last_ethergallop_device_id': 'tester',
+      });
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final statuses = StreamController<BleStatus>.broadcast();
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..statusUpdates = statuses.stream
+        ..offline = true;
+      final client = EtherGallopBleClient(
+        ble: ble,
+        permissionGate: _FakeBlePermissionGate()..granted = true,
+      );
+      final calls = <String>[];
+      const channel = MethodChannel('horse.ip.ethergallop/live_status');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call.method);
+        return null;
+      });
+      final publisher = LiveStatusPublisher(client);
+      await client.initialize();
+      statuses.add(BleStatus.ready);
+      await tester.pump();
+      expect(ble.lastTimeout, isNull);
+      expect(client.monitoring, isTrue);
+      expect(calls.last, 'update');
+      statuses.add(BleStatus.ready);
+      await tester.pump(const Duration(minutes: 29));
+      expect(ble.connectCalls, 1);
+      expect(ble._connectionController!.hasListener, isTrue);
+      expect(calls.where((call) => call == 'update'), hasLength(1));
+      await tester.pump(const Duration(minutes: 1));
+      expect(ble._connectionController!.hasListener, isFalse);
+      expect(client.monitoring, isFalse);
+      expect(calls.last, 'stop');
+      statuses.add(BleStatus.ready);
+      await tester.pump();
+      expect(ble.connectCalls, 1);
+      publisher.resume();
+      await tester.pump();
+      expect(ble.connectCalls, 2);
+      publisher.dispose();
+      client.dispose();
+      expect(ble._connectionController!.hasListener, isFalse);
+      await statuses.close();
+      await platform.close();
+    },
+  );
+
+  test(
+    'power cycle replaces the secured session with one pending request',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform)
+        ..statusUpdates = Stream.value(BleStatus.ready);
+      final client = EtherGallopBleClient(
+        ble: ble,
+        permissionGate: _FakeBlePermissionGate()..granted = true,
+      );
+      addTearDown(client.dispose);
+      addTearDown(platform.close);
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(ble.lastTimeout, const Duration(seconds: 20));
+      expect(client.monitoring, isTrue);
+      ble.offline = true;
+      ble.disconnect();
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(ble.connectCalls, 2);
+      expect(ble.lastTimeout, isNull);
+      expect(client.report, isNull);
+      expect(client.offlineUntil, isNotNull);
+      expect(client.monitoring, isTrue);
+      ble._connectionController!.add(
+        ConnectionStateUpdate(
+          deviceId: 'tester',
+          connectionState: DeviceConnectionState.connected,
+          failure: null,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(client.status, DeviceStatus.connected);
+      expect(client.offlineUntil, isNull);
+      expect(client.report, isNotNull);
+      ble.disconnect();
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      await client.disconnect();
+      expect(ble._connectionController!.hasListener, isFalse);
+      expect(client.monitoring, isFalse);
+    },
+  );
 
   test(
     'OTA sends, verifies, activates, and checks a fresh postboot report',
@@ -660,6 +764,42 @@ void main() {
     expect(client.connectivityActionBusy, isFalse);
   });
 
+  test(
+    'diagnostic target writes validate and keep the session connected',
+    () async {
+      final platform = _FakeReactiveBlePlatform();
+      ReactiveBlePlatform.instance = platform;
+      final ble = _FakeFlutterReactiveBle(platform);
+      final client = EtherGallopBleClient(ble: ble);
+      addTearDown(platform.close);
+      addTearDown(client.dispose);
+      final ready = Completer<void>();
+      client.addListener(() {
+        if (client.report?.identity != null && !ready.isCompleted) {
+          ready.complete();
+        }
+      });
+      await client.initialize();
+      await client.connect(
+        const DeviceCandidate(id: 'tester', name: 'EtherGallop', rssi: -50),
+      );
+      await ready.future.timeout(const Duration(seconds: 1));
+      final write = client.setDiagnosticTarget;
+      expect(await write(DiagnosticTarget.ipv4, '::1'), isFalse);
+      expect(await write(DiagnosticTarget.ipv6, 'fe80::1'), isFalse);
+      expect(await write(DiagnosticTarget.host, 'example.com:80'), isFalse);
+      expect(await write(DiagnosticTarget.ipv4, '192.0.2.1'), isTrue);
+      expect(await write(DiagnosticTarget.ipv6, 'fd00::1'), isTrue);
+      expect(await write(DiagnosticTarget.host, 'lab.example'), isTrue);
+      expect(ble.commands, [
+        'set_ping4 192.0.2.1',
+        'set_ping6 fd00::1',
+        'set_dns80 lab.example',
+      ]);
+      expect(client.status, DeviceStatus.connected);
+    },
+  );
+
   for (final change in ['name', 'pin', 'both']) {
     test(
       'one $change update per secure session preserves exact input',
@@ -1017,6 +1157,8 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
   bool legacy = false;
   int scanCalls = 0;
   int connectCalls = 0;
+  bool offline = false;
+  Duration? lastTimeout;
   int? requestedMtu;
   int? mtuResult;
   int captureStatusReads = 0;
@@ -1107,7 +1249,9 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
     Duration? connectionTimeout,
   }) {
     connectCalls++;
+    lastTimeout = connectionTimeout;
     _connectionController = StreamController<ConnectionStateUpdate>();
+    if (offline) return _connectionController!.stream;
     scheduleMicrotask(() {
       if (_otaActivationRequested && connectCalls > 1) {
         _otaState = 0;
@@ -1408,6 +1552,9 @@ class _FakeFlutterReactiveBle implements FlutterReactiveBle {
           deviceName: 'Tester',
           boardVersion: 'dev-WS-S3-ETH',
           firmwareVersion: firmware,
+          pingIpv4: '1.1.1.1',
+          pingIpv6: '2606:4700:4700::1111',
+          dnsTcpHost: 'google.com',
         ),
       ),
       pb.Section(ipv4: completeFamily(11, 1)),

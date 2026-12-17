@@ -132,6 +132,36 @@ void main() {
     expect(client.pingCalls, 1);
   });
 
+  testWidgets(
+    'a slow ping repeats on completion and disconnect cancels the next',
+    (tester) async {
+      final client = _Client()..pingResult.complete(true);
+      final controller = RouteProbeController(client);
+      addTearDown(controller.dispose);
+      const host = '192.0.2.1';
+      pb.Route result(int run) => pb.Route(
+        runId: run,
+        mode: pb.Route_Mode.PING,
+        target: host.codeUnits,
+        active: false,
+        hops: [pb.Hop(status: pb.Hop_Status.TIMEOUT)],
+      );
+
+      await controller.startPing(host);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(client.pingCalls, 1);
+      client.publish(result(1));
+      expect(client.pingCalls, 2);
+      await tester.pump();
+      client.publish(result(2));
+      client.currentStatus = DeviceStatus.disconnected;
+      client.notifyListeners();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(client.pingCalls, 2);
+      expect(controller.pingRunning, isFalse);
+    },
+  );
+
   test('disconnect clears pending ping and ignores a late result', () async {
     final client = _Client();
     final controller = RouteProbeController(client);

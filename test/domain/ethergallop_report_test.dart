@@ -60,9 +60,22 @@ void main() {
       expect(current.connection!.enabled, isTrue);
       expect(current.ipv4!.state, Family_State.NOT_APPLICABLE);
       expect(current.identity!.deviceName, 'Lab 🔌');
+      expect(current.identity!.ethernetMac, hexBytes('02000abcdeff'));
       expect(writes, isEmpty);
     },
   );
+  test('legacy identity is accepted and a malformed MAC triggers refresh', () {
+    final legacy = Section(identity: Identity(deviceName: 'Legacy'));
+    session.receive(frame(2, 1, legacy.writeToBuffer()));
+    expect(current.identity!.ethernetMac, isEmpty);
+    final invalid = Section(
+      identity: Identity(deviceName: 'Invalid', ethernetMac: [0, 1]),
+    );
+    session.receive(frame(2, 2, invalid.writeToBuffer()));
+    expect(current.identity!.deviceName, 'Legacy');
+    expect(writes, [2]);
+  });
+
   test('withdrawal and same-address renewal fence obsolete network data', () {
     play(fixture['initial']);
     play([fixture['lldpWithdrawal']]);

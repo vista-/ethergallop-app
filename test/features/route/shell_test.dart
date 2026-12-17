@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../fixtures/fake_tester_client.dart';
 
 void main() {
-  testWidgets('continuous ping repeats from each result and stops cleanly', (
+  testWidgets('continuous ping spaces starts by 500 ms and stops cleanly', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -51,8 +51,9 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 499));
+    expect(client.pingTargets, ['1.1.1.1']);
+    await tester.pump(const Duration(milliseconds: 1));
     expect(client.pingTargets, ['1.1.1.1', '1.1.1.1']);
     expect(find.textContaining('1/1 received · 0.0% loss'), findsOneWidget);
 
