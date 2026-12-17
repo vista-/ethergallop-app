@@ -272,10 +272,12 @@ class _PtpPageState extends State<PtpPage> with WidgetsBindingObserver {
       children: [
         DashboardDataRow(
           label: 'Local identity',
+          keepValueTogether: true,
           value: clockId(value.localId),
         ),
         DashboardDataRow(
           label: 'Selected master',
+          keepValueTogether: true,
           value: value.hasMasterId() ? clockId(value.masterId) : '—',
         ),
         DashboardDataRow(
@@ -284,6 +286,7 @@ class _PtpPageState extends State<PtpPage> with WidgetsBindingObserver {
         ),
         DashboardDataRow(
           label: 'Grandmaster',
+          keepValueTogether: true,
           value: value.hasGmId() ? clockId(value.gmId) : '—',
         ),
         DashboardDataRow(label: 'Domain', value: value.domain.toString()),

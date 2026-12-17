@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('clock IDs preserve leading zero bytes and reject invalid lengths', () {
-    expect(clockId([0, 17, 34, 255, 254, 51, 68, 85]), '001122fffe334455');
+    expect(
+      clockId([0, 17, 34, 255, 254, 51, 68, 85]),
+      '00:11:22:ff:fe:33:44:55',
+    );
     expect(clockId([0]), '—');
     expect(clockId([]), '—');
   });

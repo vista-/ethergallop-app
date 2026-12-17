@@ -3,7 +3,7 @@ export '../data/ble/generated/report.pb.dart' show Ptp, Ptp_State;
 
 String clockId(List<int> bytes) => bytes.length != 8
     ? '—'
-    : bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    : bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(':');
 
 extension PtpObservation on Ptp {
   String get profile => transportSpecific == 0 ? 'default' : 'unsupported';

@@ -144,7 +144,7 @@ void main() {
     final text = ptpMarkdown(title: 'PTP', report: report);
     expect(text, contains('State: estimating'));
     expect(text, contains('Receive age: 120 ms'));
-    expect(text, contains('Selected master: aabbccfffe667788'));
+    expect(text, contains('Selected master: aa:bb:cc:ff:fe:66:77:88'));
     expect(text, contains('Grandmaster: —'));
     expect(text, contains('Offset residual: 2300 ns'));
     expect(text, contains('Path delay: —'));
