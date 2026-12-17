@@ -1,6 +1,6 @@
 # Report v3 synchronization
 
-Use the [pinned handover, schema and fixture](../plan.md#protocol-inputs). This replaces the complete v1/v2 JSON path, descriptor reads, chunk requests, global revision and scheduled read loop. Commands, capture and OTA retain their own encodings. Firmware version strings are display data.
+Use the [pinned handover, schema and fixture](../refactor/plan.md#protocol-inputs). This replaces the complete v1/v2 JSON path, descriptor reads, chunk requests, global revision and scheduled read loop. Commands, capture and OTA retain their own encodings. Firmware version strings are display data.
 
 ## Start and refresh
 
@@ -29,7 +29,7 @@ One fragment per 0C notification, length 11 through min(ATT MTU − 3, 512). Uns
 | ID | Payload | Required context and consumer |
 | --- | --- | --- |
 | 1 | connection | [Ethernet and addresses](connectivity.md), establishes current context |
-| 2 | identity | [Tester details](identity.md), independent of carrier |
+| 2 | identity | [Tester details](identity.md), independent of carrier. Field 7 (`ethernet_mac`) contains six raw bytes. Accept an empty value for older firmware. Reject any other length and refresh section 2. |
 | 3 | ipv4 | [IPv4 pass](diagnostics.md), current IPv4 address ID |
 | 4 | ipv6 | [IPv6 pass](diagnostics.md), current IPv6 address ID |
 | 5 | options | [Ordered DHCP options](connectivity.md), live IPv4 address ID |

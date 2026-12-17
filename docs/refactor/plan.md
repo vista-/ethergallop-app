@@ -19,18 +19,19 @@ Remaining release work is the Android build on an SDK-equipped host, the physica
 
 | Contract | Baseline implementation to trace | Main proof (tests relative to test/ unless noted) |
 | --- | --- | --- |
-| [Shell, navigation and visual behavior](specs/app.md) | lib/main.dart, lib/app/main.dart, dashboard_page.dart, dashboard_common.dart | android_shell_test.dart, widget_test.dart and the app’s tool/preview_generator_test.dart |
-| [Scan, pair, reconnect and secure operations](specs/ble.md) | lib/data/ble/ethergallop_ble_client.dart, ble_permission_gate.dart, Android MainActivity.kt and manifests, iOS Info.plist | data/ble/ethergallop_ble_client_test.dart plus real phones |
-| [Identity and settings](specs/identity.md) | ConnectionPanel in tester_panel.dart, identity command paths | widget_test.dart, data/ble/ |
-| [Report v3](specs/report-v3.md) | lib/domain/ethergallop_report.dart, lib/data/ble/report_transfer.dart, client setup and timers | replace domain/ethergallop_report_test.dart and data/ble/report_transfer_test.dart coverage with v3 cases |
-| [Ethernet, DHCP, IPv6 and LLDP](specs/connectivity.md) | EthernetPanel, dashboard_controller.dart, LldpPanel, ipv6_format.dart | features/dashboard/, domain/ipv6_format_test.dart |
-| [Dual-stack diagnostics](specs/diagnostics.md) | dashboard_page.dart, dashboard_diagnostics_panels.dart and client request tracking | features/dashboard/, widget_test.dart, data/ble/ |
-| [Ping and MTR](specs/route.md) | lib/features/route/ including route_probe_logic.dart | features/route/ and sharing tests |
-| [PTP](specs/ptp.md) | lib/domain/ptp.dart and lib/features/ptp/ptp_page.dart | domain/ptp_test.dart, features/ptp/ |
-| [Capture lifecycle and wire format](specs/capture.md) | capture_transport.dart in data/ble and domain, capture_session_controller.dart and capture_store.dart | data/ble/, domain/capture_store_test.dart, features/capture/ |
-| [Packet display, decoders and filters](specs/packets.md) | lib/domain/capture*.dart, capture_display_controller.dart, capture_page.dart | domain/capture*_test.dart, features/capture/ |
-| [Firmware update](specs/ota.md) | tester details, lib/data/ble/ota_protocol.dart, OTA state in client | data/ble/ota*_test.dart plus client transfer tests |
-| [Markdown, PDF and PCAP](specs/sharing.md) | app/main.dart, lib/features/sharing/, route CLI | features/sharing/, widget_test.dart |
+| [Shell, navigation and visual behavior](../specs/app.md) | lib/main.dart, lib/app/main.dart, dashboard_page.dart, dashboard_common.dart | android_shell_test.dart, widget_test.dart and the app’s tool/preview_generator_test.dart |
+| [Scan, pair, reconnect and secure operations](../specs/ble.md) | lib/data/ble/ethergallop_ble_client.dart, ble_permission_gate.dart, Android MainActivity.kt and manifests, iOS Info.plist | data/ble/ethergallop_ble_client_test.dart plus real phones |
+| [Live Activities and Android notifications](../specs/live-activities.md) | lib/features/live_status/, ios/Runner/LiveStatus.swift, ios/TesterActivity/, Android TesterService.kt | features/live_status/, data/ble/ethergallop_ble_client_test.dart and locked phones |
+| [Identity and settings](../specs/identity.md) | ConnectionPanel in tester_panel.dart, identity command paths | widget_test.dart, data/ble/ |
+| [Report v3](../specs/report-v3.md) | lib/domain/ethergallop_report.dart, lib/data/ble/report_transfer.dart, client setup and timers | replace domain/ethergallop_report_test.dart and data/ble/report_transfer_test.dart coverage with v3 cases |
+| [Ethernet, DHCP, IPv6 and LLDP](../specs/connectivity.md) | EthernetPanel, dashboard_controller.dart, LldpPanel, ipv6_format.dart | features/dashboard/, domain/ipv6_format_test.dart |
+| [Dual-stack diagnostics](../specs/diagnostics.md) | dashboard_page.dart, dashboard_diagnostics_panels.dart and client request tracking | features/dashboard/, widget_test.dart, data/ble/ |
+| [Ping and MTR](../specs/route.md) | lib/features/route/ including route_probe_logic.dart | features/route/ and sharing tests |
+| [PTP](../specs/ptp.md) | lib/domain/ptp.dart and lib/features/ptp/ptp_page.dart | domain/ptp_test.dart, features/ptp/ |
+| [Capture lifecycle and wire format](../specs/capture.md) | capture_transport.dart in data/ble and domain, capture_session_controller.dart and capture_store.dart | data/ble/, domain/capture_store_test.dart, features/capture/ |
+| [Packet display, decoders and filters](../specs/packets.md) | lib/domain/capture*.dart, capture_display_controller.dart, capture_page.dart | domain/capture*_test.dart, features/capture/ |
+| [Firmware update](../specs/ota.md) | tester details, lib/data/ble/ota_protocol.dart, OTA state in client | data/ble/ota*_test.dart plus client transfer tests |
+| [Markdown, PDF and PCAP](../specs/sharing.md) | app/main.dart, lib/features/sharing/, route CLI | features/sharing/, widget_test.dart |
 
 Preserve installed app IDs, last-tester preference key, OS bonds, native prompts, platform styling, layout, tab state, existing commands, packet capture v1 and both OTA modes. No firmware edits, added destinations, new discovery permissions, cloud services or unrelated dependency updates.
 
@@ -108,7 +109,7 @@ cp "$firmware/docs/refactor/fixtures/report-v3.json" test/fixtures/report-v3.jso
 protoc -I protocol --dart_out=lib/data/ble/generated protocol/report.proto
 ```
 
-Build a bounded binary assembler in lib/data/ble, independent of Flutter and plugin state. Expose completed validated sections and explicit failure information for recovery. Keep generation and per-section revision ordering distinct from capture sequence accounting. Do not share a reassembler just because both use offsets. **Exit** — [all wire cases](specs/report-v3.md) and shared fixture decode tests pass offline. Verify initial gateway 3 sent/0 replies, present empty options, malformed LLDP text, TRACEROUTE recognition, present zero PTP offset and exact 9007199254740993 ns. Also verify the provided invalidWrites vectors are rejected by request validation. The fixture lacks sampleValid=true for that PTP observation, so it must not start a live clock.
+Build a bounded binary assembler in lib/data/ble, independent of Flutter and plugin state. Expose completed validated sections and explicit failure information for recovery. Keep generation and per-section revision ordering distinct from capture sequence accounting. Do not share a reassembler just because both use offsets. **Exit** — [all wire cases](../specs/report-v3.md) and shared fixture decode tests pass offline. Verify initial gateway 3 sent/0 replies, present empty options, malformed LLDP text, TRACEROUTE recognition, present zero PTP offset and exact 9007199254740993 ns. Also verify the provided invalidWrites vectors are rejected by request validation. The fixture lacks sampleValid=true for that PTP observation, so it must not start a live clock.
 
 ### 3. Implement section state and recovery
 
@@ -120,10 +121,10 @@ Build synthetic fixtures for each test state/reason, repeated target, missing en
 
 Depends on 3. Implement the items below as independently testable feature changes, retaining the current production entry until task 5. Use typed feature inputs and test harnesses. Where replacing an existing constructor would break the live app, land that wiring in task 5 with its callers. Keep one implementation of each view. Avoid temporary runtime version switches.
 
-- **Status** — split tester settings and firmware controls from Ethernet details. Move name and PIN validation to one command source. Replace the stale IPv4 cache, link inversion and DHCP-only progress with [reported state](specs/connectivity.md). Share a family panel between IPv4 and IPv6 with capability-specific rows. Replace JSON fingerprints with [pass tracking](specs/diagnostics.md). Verify panel expansion, delayed partial updates, portal detection, failure vs negative result, repeat actions and same-address reacquisition.
-- **Route** — retain [destination and statistics behavior](specs/route.md). Bind progress to job identity. Handle failed or inactive MTR, final-before-ack Ping, duplicate round, target reuse, missing terminal report, invalidation and history limits. Keep monotonic section ordering out of the page.
-- **PTP** — replace legacy validity maps and global refresh flags with section presence and freshness. Share anchor formatting between page and export. Use a monotonic elapsed source and update only the visible clock/age. Check [exact values and freezing](specs/ptp.md).
-- **Sharing** — use the same validated snapshots as the panels. Capture once before asynchronous rendering. Replace the IPv4-only writer, retain each other tab's text conventions, ensure untrusted text cannot alter markup and verify [formats](specs/sharing.md) including PCAP bytes.
+- **Status** — split tester settings and firmware controls from Ethernet details. Move name and PIN validation to one command source. Replace the stale IPv4 cache, link inversion and DHCP-only progress with [reported state](../specs/connectivity.md). Share a family panel between IPv4 and IPv6 with capability-specific rows. Replace JSON fingerprints with [pass tracking](../specs/diagnostics.md). Verify panel expansion, delayed partial updates, portal detection, failure vs negative result, repeat actions and same-address reacquisition.
+- **Route** — retain [destination and statistics behavior](../specs/route.md). Bind progress to job identity. Handle failed or inactive MTR, final-before-ack Ping, duplicate round, target reuse, missing terminal report, invalidation and history limits. Keep monotonic section ordering out of the page.
+- **PTP** — replace legacy validity maps and global refresh flags with section presence and freshness. Share anchor formatting between page and export. Use a monotonic elapsed source and update only the visible clock/age. Check [exact values and freezing](../specs/ptp.md).
+- **Sharing** — use the same validated snapshots as the panels. Capture once before asynchronous rendering. Replace the IPv4-only writer, retain each other tab's text conventions, ensure untrusted text cannot alter markup and verify [formats](../specs/sharing.md) including PCAP bytes.
 
 **Exit** — typed fixtures drive feature proofs without a BLE device. Existing production behavior continues to build until the coordinated switch. Avoid two complete UI implementations during staging.
 

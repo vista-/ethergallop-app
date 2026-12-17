@@ -20,6 +20,8 @@ Use the reported administrative state for toggle direction. Require a secure, cu
 
 ## Addresses
 
+Separate IPv4 and IPv6 inside Connectivity with a Material divider or Cupertino separator, even when both sections are collapsed. Keep each IPv6 address and any prefix right-aligned beside its label when they fit at the current text size. Otherwise start the value on the next line, flush right. Wrap only if the value exceeds the full row width. Apply this to SLAAC, link-local, router, DNS and [External IPv6](diagnostics.md).
+
 Use nonzero address IDs for family configuration. Show updates as soon as received. Retain the other family's valid results. Display absent details distinctly from empty lists and zero values. Format seconds as seconds under 60, minutes and seconds under 3600, hours and minutes thereafter.
 
 - IPv4 lease presence replaces the old valid flag. Show IP, gateway, netmask, primary DNS, backup when available, lease, renew and rebind times. If option 114 was present show its reported captive/unrestricted state separately from the active portal check. Never open an observed URL. No lease means no gateway preset.
@@ -29,6 +31,6 @@ Use nonzero address IDs for family configuration. Show updates as soon as receiv
 
 ## LLDP neighbor
 
-A link alone suffices. Show System name, Port name (port description) and VLAN ID. Expanded details add system description and advertised TTL as a formatted duration. The tester owns expiry. Label the value TTL because it provides no remaining-time estimate. Missing optional PVID means Not advertised. Use replacement characters for malformed observed text. Clear on withdrawal (including tester expiry) or link invalidation, including the neighbor suffix in [report titles](sharing.md). Show No LLDP neighbor detected when absent. Never let a delayed update restore a previous link's neighbor.
+A link alone suffices. Show System name, Port name (port description), VLAN ID and VLAN name. Use Neighbor field 7 (`vlan_name`, up to 32 bytes). Leave the name empty when absent, including on earlier firmware. The tester prefers a name matching the PVID and otherwise sends the first valid advertised name. Keep these rows in place when expanded. Append Description (system description) directly below VLAN name, then show advertised TTL as a formatted duration. The tester owns expiry. Label the value TTL because it provides no remaining-time estimate. Missing optional PVID means Not advertised. Use replacement characters for malformed observed text. Clear on withdrawal (including tester expiry) or link invalidation, including the neighbor suffix in [report titles](sharing.md). Show No LLDP neighbor detected when absent. Never let a delayed update restore a previous link's neighbor.
 
 **Acceptance** — Toggle off and on without a cable, reject a failed toggle, plug in with delayed DHCP and inject LLDP first. Exercise IPv6 only, DNS-only change, flush with same IP/new ID, repeated and truncated options, empty vs clear, withdrawal without losing carrier and old-link fragments. Test optional prefix 0, missing prefix, tied compression runs and scoped addresses.

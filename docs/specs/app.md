@@ -1,6 +1,6 @@
 # Application shell and interaction
 
-EtherGallop is a phone companion for one BLE Ethernet tester at a time. Measurements belong to the tester. No phone-side network probes, account or cloud sync. There are four destinations in order, Status (initial), Route, Capture and PTP. [Visual references](../../previews/README.md) define panel shapes, typography, spacing, symbols, button prominence and color hierarchy for each platform. Use the same visual language for new states.
+EtherGallop is a phone companion for one BLE Ethernet tester at a time. The tester runs all measurements. The phone uses system DNS to [convert ping domains to addresses](identity.md#ping-domain-lookup) during editing. No account or cloud sync. There are four destinations in order, Status (initial), Route, Capture and PTP. [Visual references](../previews/README.md) define panel shapes, typography, spacing, symbols, button prominence and color hierarchy for each platform. Use the same visual language for new states.
 
 ## Navigation
 
@@ -20,4 +20,4 @@ Start with panel details collapsed. Keep connection status, connectivity address
 
 1. On each platform navigate by tap and swipe through all pages. Share and cancel from each. Return to a draft, expanded panel and running session. Verify no duplicate connection or listener.
 2. Exercise phone, landscape and both sides of the layout threshold, large text, screen reader and supported light/dark appearances. Compare fixed data to previews. Check iOS native controls on device because test renders substitute fonts and omit platform views.
-3. Background mid-transfer, resume and disconnect during a modal action. No stale controls, late mutations or timer after disposal. Verify the [feature checks](../plan.md) for each page.
+3. Background mid-transfer, resume and disconnect during a modal action. No stale controls, late mutations or timer after disposal. Verify the [feature checks](../refactor/plan.md) for each page.

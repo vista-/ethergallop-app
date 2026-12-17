@@ -12,7 +12,8 @@ Use [section 7](report-v3.md) with link ID, nonzero run ID, mode, target bytes, 
 
 ## Ping
 
-- Start a series of single `ping HOST 64` requests. Exactly one outstanding at a time. Send the next only after acceptance and one matching completed result, regardless of arrival order. Rejection ends the loop. **Stop** finishes the current result and suppresses the next command. No stop write for Ping.
+- Start the first `ping HOST 64` immediately. The app spaces continuous ping starts at least 500 ms apart. Send the next only after acceptance and one matching completed result, regardless of arrival order. A result taking 500 ms or longer needs no further delay. Keep one request outstanding at most. Rejection ends the loop.
+- **Stop** finishes any outstanding result and cancels the next command immediately when between probes. Send no stop write for Ping. Cancel scheduled repeats on disconnect, link change, loss of route results or controller disposal.
 - Each completed run counts once. Number results from 1, capture local observation time, show responder and RTT in ms for echo reply. Count timeout, TTL exceeded, destination unreachable, DNS resolution failure, send failure, ICMP error and no reply as unsuccessful. Preserve distinct statuses and numeric errors.
 - Show received/sent, loss to one decimal and min/avg/max RTT in ms above the ten most recent results, newest first. Keep the first 10,000 in chronological order for export and mark truncation on overflow. Maintain totals over the entire series.
 
