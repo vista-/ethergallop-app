@@ -19,8 +19,15 @@ private func visibleStatus(_ context: ActivityViewContext<TesterAttributes>) -> 
 private struct Light: View {
   let value: String
   var size: CGFloat = 10
+  var logoLink: String?
 
   private var appearance: (Color, String) {
+    switch logoLink {
+    case "Offline": return (Color(white: 136.0 / 255), "Tester disconnected")
+    case "Down": return (.white, "Ethernet link down")
+    case "Disabled": return (.white, "Ethernet disabled")
+    default: break
+    }
     switch value {
     case "ok": return (.green, "Passed")
     case "failed": return (.red, "Failed")
@@ -30,11 +37,20 @@ private struct Light: View {
   }
 
   var body: some View {
-    Circle()
-      .fill(appearance.0)
-      .frame(width: size, height: size)
-      .overlay(Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 0.75))
-      .accessibilityLabel(appearance.1)
+    Group {
+      if logoLink != nil {
+        Image("EtherGallop")
+          .resizable()
+          .scaledToFit()
+          .foregroundStyle(appearance.0)
+      } else {
+        Circle()
+          .fill(appearance.0)
+          .overlay(Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 0.75))
+      }
+    }
+    .frame(width: size, height: size)
+    .accessibilityLabel(appearance.1)
   }
 }
 
@@ -88,7 +104,9 @@ private struct StatusCard: View {
       ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 7) {
-        Light(value: status.light, size: 12)
+        Light(value: status.light, size: 23, logoLink: status.link)
+          .background(scheme == .light ? Color.black : Color.clear,
+                      in: RoundedRectangle(cornerRadius: 5))
         Text("EtherGallop").font(.headline).lineLimit(1).minimumScaleFactor(0.75)
         Spacer(minLength: 0)
         if status.link == "Offline" {
@@ -141,11 +159,11 @@ struct TesterActivity: Widget {
           .padding(.vertical, 5)
         }
       } compactLeading: {
-        Light(value: status.light, size: 13)
+        Light(value: status.light, size: 23, logoLink: status.link)
       } compactTrailing: {
         EmptyView()
       } minimal: {
-        Light(value: status.light, size: 14)
+        Light(value: status.light, size: 21, logoLink: status.link)
       }
     }
   }

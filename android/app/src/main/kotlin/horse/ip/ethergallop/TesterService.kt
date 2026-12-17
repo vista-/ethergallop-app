@@ -112,6 +112,11 @@ class TesterService : Service() {
             else -> 0xffffb800
         }.toInt()
         val tint = color(status["light"])
+        val logoTint = when (status["link"]) {
+            "Offline" -> 0xff888888.toInt()
+            "Down", "Disabled" -> 0xffffffff.toInt()
+            else -> tint
+        }
         val icon = when (status["light"]) {
             "ok" -> R.drawable.horse_ok
             "failed" -> R.drawable.horse_failed
@@ -126,7 +131,7 @@ class TesterService : Service() {
         fun card(expanded: Boolean) = RemoteViews(packageName, R.layout.tester_notification).apply {
             setTextViewText(R.id.heading, title)
             setTextViewText(R.id.metrics, summary)
-            setTextColor(R.id.light, tint)
+            setInt(R.id.light, "setColorFilter", logoTint)
             setInt(R.id.card, "setBackgroundResource",
                 if (status["light"] == "failed") R.drawable.tester_failure else 0)
             setViewVisibility(R.id.addresses, android.view.View.GONE)
@@ -142,9 +147,9 @@ class TesterService : Service() {
             }
         }
         val public = NotificationCompat.Builder(this, channel)
-            .setSmallIcon(icon).setContentTitle(title).setContentText(summary).setContentIntent(open).build()
+            .setSmallIcon(icon).setColor(logoTint).setContentTitle(title).setContentText(summary).setContentIntent(open).build()
         val notification = NotificationCompat.Builder(this, channel)
-            .setSmallIcon(icon).setColor(tint).setContentIntent(open)
+            .setSmallIcon(icon).setColor(logoTint).setContentIntent(open)
             .setContentTitle(title).setContentText(summary)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(card(false)).setCustomBigContentView(card(true))
