@@ -4,7 +4,7 @@ The firmware repository owns the schema and test vectors. Copy `protocol/report.
 
 | Input | SHA-256 |
 | --- | --- |
-| report.proto | `162ba398707adfb06786d01d4b9f2aa3085a888be432743e0af54c976a7a78ca` |
+| report.proto | `01dd51676e0a303ee2edd6b0d96722b568ef0b909f9240f6e98b914ab3884b10` |
 | report-v3.json | `97cf43c700739eee7d138f63b418debf458ca85c8fbc944588755723b4170d71` |
 
 ## Regeneration

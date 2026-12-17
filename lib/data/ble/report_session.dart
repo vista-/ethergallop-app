@@ -186,7 +186,7 @@ class ReportSession {
     final changed = prev.linkId != next.linkId;
     if (changed) _invalidate([6, 7]);
     if (changed || prev.ipv4.addressId != next.ipv4.addressId) {
-      _invalidate([3, 5, 8]);
+      _invalidate([3, 5, if (changed || _sections[8]?.ptp.linkId == 0) 8]);
     }
     if (changed || prev.ipv6.addressId != next.ipv6.addressId) _invalidate([4]);
   }
@@ -244,8 +244,10 @@ class ReportSession {
             (prior == null || r.runId == prior || newer(r.runId, prior));
       case 8:
         final p = s.ptp;
-        return v4 != 0 &&
-            p.addressId == v4 &&
+        final matchesContext = p.linkId != 0
+            ? p.addressId == 0 && p.linkId == c.linkId
+            : v4 != 0 && p.addressId == v4;
+        return matchesContext &&
             p.localId.length == 8 &&
             (!p.hasMasterId() || p.masterId.length == 8) &&
             (!p.hasGmId() || p.gmId.length == 8);

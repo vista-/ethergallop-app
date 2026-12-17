@@ -2248,6 +2248,7 @@ class Ptp extends $pb.GeneratedMessage {
     $core.int? announceCount,
     $core.String? timestampMode,
     Announce? announce,
+    $core.int? linkId,
   }) {
     final result = Ptp._();
     if (addressId != null) result.addressId = addressId;
@@ -2274,6 +2275,7 @@ class Ptp extends $pb.GeneratedMessage {
     if (announceCount != null) result.announceCount = announceCount;
     if (timestampMode != null) result.timestampMode = timestampMode;
     if (announce != null) result.announce = announce;
+    if (linkId != null) result.linkId = linkId;
     return result;
   }
 
@@ -2330,6 +2332,7 @@ class Ptp extends $pb.GeneratedMessage {
     ..aOS(23, _omitFieldNames ? '' : 'timestampMode')
     ..aOM<Announce>(24, _omitFieldNames ? '' : 'announce',
         subBuilder: Announce.$_createMessage)
+    ..aI(25, _omitFieldNames ? '' : 'linkId', fieldType: $pb.PbFieldType.OU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2569,6 +2572,15 @@ class Ptp extends $pb.GeneratedMessage {
   void clearAnnounce() => $_clearField(24);
   @$pb.TagNumber(24)
   Announce ensureAnnounce() => $_ensure(23);
+
+  @$pb.TagNumber(25)
+  $core.int get linkId => $_getIZ(24);
+  @$pb.TagNumber(25)
+  set linkId($core.int value) => $_setUnsignedInt32(24, value);
+  @$pb.TagNumber(25)
+  $core.bool hasLinkId() => $_has(24);
+  @$pb.TagNumber(25)
+  void clearLinkId() => $_clearField(25);
 }
 
 class Announce extends $pb.GeneratedMessage {

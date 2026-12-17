@@ -38,6 +38,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a new link or IPv4 context starts a fresh clock', (
+    tester,
+  ) async {
+    final client = _Client(_report('estimating', true, linkId: 7));
+    await tester.pumpWidget(
+      MaterialApp(home: PtpPage(client: client, isActive: true)),
+    );
+    expect(find.text('Ethernet (L2)'), findsOneWidget);
+    client.refresh(_report('estimating', true, linkId: 8));
+    await tester.pump();
+    expect(find.text('Estimated PTP timescale time'), findsOneWidget);
+    client.refresh(_report('estimating', true));
+    await tester.pump();
+    expect(find.text('IPv4'), findsOneWidget);
+    expect(find.text('Estimated PTP timescale time'), findsOneWidget);
+  });
+
   testWidgets('stale snapshot marks the observation and hides measurements', (
     tester,
   ) async {
@@ -84,9 +101,12 @@ class _Client extends EtherGallopClient {
 EtherGallopReport _report(
   String state,
   bool valid, {
+  int linkId = 0,
   String timeNs = '1790000000123456789',
 }) => EtherGallopReport(
   ptp: Ptp(
+    linkId: linkId,
+    addressId: linkId == 0 ? 11 : 0,
     state: state == 'stale' ? Ptp_State.STALE : Ptp_State.ESTIMATING,
     sampleValid: valid,
     offsetNs: Int64(2300),

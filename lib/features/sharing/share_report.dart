@@ -168,6 +168,7 @@ String ptpMarkdown({
   }
 
   out.writeln('State: ${ptp.state.name.toLowerCase()}');
+  out.writeln('Context: ${ptp.contextLabel}');
   if (ptp.state == Ptp_State.STALE) {
     out.writeln('This is the last observation. It is stale.');
   } else if (ptp.state == Ptp_State.ERROR) {

@@ -35,11 +35,12 @@ One fragment per 0C notification, length 11 through min(ATT MTU − 3, 512). Uns
 | 5 | options | [Ordered DHCP options](connectivity.md), live IPv4 address ID |
 | 6 | lldp | [Neighbor](connectivity.md#lldp-neighbor), live link ID |
 | 7 | route | [Probe](route.md), current link and route run |
-| 8 | ptp | [PTP](ptp.md), live IPv4 address ID |
+| 8 | ptp | [PTP](ptp.md), current Ethernet link ID or IPv4 address ID |
 
 IDs are unsigned 32-bit and boot-local. Zero denotes no context. New carrier, reacquired addresses (even identical literals) and actual runs change the corresponding IDs. Firmware sends connection first, then identity on sync. Never rely on arrival order or infer continuity from strings.
 
-- On carrier loss/change remove dependent samples, partial work and live histories immediately. Keep identity. On a family's address loss/replacement invalidate its pass and, for IPv4, options and PTP. Preserve unrelated valid sections. Accept a matching no-address family as not applicable. A new offline job may carry a link-zero error. A previous job cannot follow a carrier change.
+- On carrier loss/change remove dependent samples, partial work and live histories immediately. Keep identity. On a family's address loss/replacement invalidate its pass and, for IPv4, options and IPv4 PTP. Preserve unrelated valid sections. Accept a matching no-address family as not applicable. A new offline job may carry a link-zero error. A previous job cannot follow a carrier change.
+- Section 8 requires exactly one nonzero ID. Ethernet PTP uses `link_id` (field 25) matching the current link, even before DHCP. IPv4 PTP uses `address_id` matching the current IPv4 address ID, including on earlier v3 firmware. Reject both IDs set, neither set, or a stale ID. Keep Ethernet PTP across IPv4 acquisition, replacement and loss. A link change or loss invalidates both contexts.
 - New run replaces previous measurements immediately. Ignore old revisions and obsolete contexts even if the bytes finish later. When context is missing or mismatched request 1 and the affected section again. Validate against current context at completion. Apply a valid clear to its section alone. Notify dependent views and exports together.
 
 ## Recovery and proof

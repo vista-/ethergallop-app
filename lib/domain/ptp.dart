@@ -6,6 +6,7 @@ String clockId(List<int> bytes) => bytes.length != 8
     : bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(':');
 
 extension PtpObservation on Ptp {
+  String get contextLabel => linkId != 0 ? 'Ethernet (L2)' : 'IPv4';
   String get profile => transportSpecific == 0 ? 'default' : 'unsupported';
   bool get current =>
       sampleValid &&

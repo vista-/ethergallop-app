@@ -42,7 +42,10 @@ class _PtpPageState extends State<PtpPage> with WidgetsBindingObserver {
   void _sync() {
     final next = widget.client.report?.ptp;
     if (identical(_snapshot, next)) return;
-    if (next?.addressId != _snapshot?.addressId) _acceptSnapshot(null);
+    if (next?.linkId != _snapshot?.linkId ||
+        next?.addressId != _snapshot?.addressId) {
+      _acceptSnapshot(null);
+    }
     _snapshot = next;
     _acceptSnapshot(next);
   }
@@ -230,6 +233,7 @@ class _PtpPageState extends State<PtpPage> with WidgetsBindingObserver {
                 .copyWith(color: dashboardMutedColor(context)),
           ),
           const SizedBox(height: 12),
+          DashboardDataRow(label: 'Context', value: value.contextLabel),
           DashboardDataRow(
             label: 'Master detected',
             value: _text(value.detected),

@@ -121,6 +121,7 @@ void main() {
         ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease()),
       ),
       ptp: pb.Ptp(
+        linkId: 1,
         state: pb.Ptp_State.ESTIMATING,
         statusCode: 0,
         sampleValid: true,
@@ -143,6 +144,7 @@ void main() {
     );
     final text = ptpMarkdown(title: 'PTP', report: report);
     expect(text, contains('State: estimating'));
+    expect(text, contains('Context: Ethernet (L2)'));
     expect(text, contains('Receive age: 120 ms'));
     expect(text, contains('Selected master: aa:bb:cc:ff:fe:66:77:88'));
     expect(text, contains('Grandmaster: —'));
@@ -165,6 +167,7 @@ void main() {
         ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease()),
       ),
       ptp: pb.Ptp(
+        addressId: 11,
         state: pb.Ptp_State.STALE,
         sampleValid: true,
         localId: [],
@@ -178,6 +181,7 @@ void main() {
     );
     final text = ptpMarkdown(title: 'PTP', report: report);
     expect(text, contains('This is the last observation. It is stale.'));
+    expect(text, contains('Context: IPv4'));
     expect(text, contains('Receive age: 0 ms'));
     expect(text, contains('Local identity: —'));
     expect(text, contains('Selected master: —'));
@@ -197,6 +201,7 @@ void main() {
           ipv4: pb.Ipv4(addressId: 11, dhcp: pb.Lease()),
         ),
         ptp: pb.Ptp(
+          addressId: 11,
           state: pb.Ptp_State.ERROR,
           statusCode: 7,
           sampleValid: true,

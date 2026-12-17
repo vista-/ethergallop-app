@@ -32,6 +32,65 @@ void main() {
   });
   tearDown(() => session.dispose());
 
+  test('L2 PTP works before DHCP and survives only on the same link', () {
+    final link = Connection(enabled: true, linkUp: true, linkId: 7);
+    void connect(int revision) {
+      session.receive(
+        frame(1, revision, Section(connection: link).writeToBuffer()),
+      );
+    }
+
+    connect(1);
+    final sample = Ptp(
+      linkId: 7,
+      localId: List.filled(8, 0),
+      sampleValid: true,
+    );
+    session.receive(frame(8, 1, Section(ptp: sample).writeToBuffer()));
+    final original = current.ptp;
+    expect(original, sample);
+
+    link.ipv4 = Ipv4(addressId: 11, dhcp: Lease());
+    connect(2);
+    expect(current.ptp, same(original));
+    link.ipv4.addressId++;
+    connect(3);
+    expect(current.ptp, same(original));
+    link.clearIpv4();
+    connect(4);
+    expect(current.ptp, same(original));
+    link.linkId++;
+    connect(5);
+    expect(current.ptp, isNull);
+    expect(writes, isEmpty);
+  });
+
+  for (final (link, address) in [(0, 0), (7, 11), (8, 0), (0, 12)]) {
+    test(
+      'reject PTP with link $link and address $address on link 7, address 11',
+      () async {
+        final connection = Connection(
+          enabled: true,
+          linkUp: true,
+          linkId: 7,
+          ipv4: Ipv4(addressId: 11, dhcp: Lease()),
+        );
+        session.receive(
+          frame(1, 1, Section(connection: connection).writeToBuffer()),
+        );
+        final sample = Ptp(
+          linkId: link,
+          addressId: address,
+          localId: List.filled(8, 0),
+        );
+        session.receive(frame(8, 1, Section(ptp: sample).writeToBuffer()));
+        await Future<void>.delayed(Duration.zero);
+        expect(current.ptp, isNull);
+        expect(writes, [1, 8]);
+      },
+    );
+  }
+
   test(
     'firmware snapshots replace independently and invalidate immediately',
     () {

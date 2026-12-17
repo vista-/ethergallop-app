@@ -1,6 +1,6 @@
 # PTP observation
 
-Read-only Precision Time Protocol page. The tester observes PTP with software timestamps over IPv4. No phone synchronization, master selection or UTC conversion. Use [section 8](report-v3.md) for the current IPv4 address ID only.
+Read-only Precision Time Protocol page. ESP32-S3 testers observe PTP with software timestamps over Ethernet (L2) or UDP/IPv4. No phone synchronization, master selection or UTC conversion. Show the [section 8](report-v3.md) context as **Ethernet (L2)** for a link ID or **IPv4** for an address ID. While listening, firmware may use the available IPv4 ID or fall back to the link ID before detecting any master.
 
 ## Panel order
 
@@ -14,6 +14,6 @@ Read-only Precision Time Protocol page. The tester observes PTP with software ti
 
 Use integer arithmetic for all 64-bit ns values through decoding, comparison, formatting and [sharing](sharing.md). Never pass through double. Require sampleValid, a usable state and present localPtpTimeNs to advance. On a new valid anchor start monotonic elapsed time at receipt. Add elapsed microseconds × 1000. Truncate to tenths, wrap every 86,400 seconds and display HH:mm:ss.t. Refresh the visible clock every 100 ms. Age starts at lastRxAgeMs and advances by monotonic elapsed ms from that PTP observation. Do not re-anchor or reset age for another section or duplicate frame.
 
-A failed PTP refresh, stale/error state, invalid sample or confirmed non-advancing estimate stops extrapolation. Label a frozen clock as the last estimate, hide invalid metrics and resume only on a fresh valid anchor. On clear, IPv4 invalidation or session loss discard anchor, frozen value and age. Keep other sections independent. Pause hidden repaints and recompute from monotonic time on return. A foreground resync must establish freshness.
+A failed PTP refresh, stale/error state, invalid sample or confirmed non-advancing estimate stops extrapolation. Label a frozen clock as the last estimate, hide invalid metrics and resume only on a fresh valid anchor. On clear, context change or session loss discard anchor, frozen value and age. The same timestamp in a new context starts a fresh clock. Keep an Ethernet estimate running across IPv4 changes on the same link. Pause hidden repaints and recompute from monotonic time on return. A foreground resync must establish freshness.
 
 **Acceptance** — Check a value above 2^53 with its exact low digits, leading-zero ID, absent vs zero timing fields, negative offset, incomplete Announce, unsupported profile, midnight rollover and tab return. Deliver unrelated capture activity and connection updates, then a stale sample and a fresh anchor. Verify only PTP validity controls clock advancement. Compare shared snapshot with the last reported anchor.
