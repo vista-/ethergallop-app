@@ -13,26 +13,14 @@ sets Android's version name to `0.8.1` and publishes
 number supplies the Android version code. Use a new tag for each release.
 Mark releases as prereleases while the firmware uses a shared passkey.
 
-### One-time signing setup
+Publish the APK from `flutter build apk --release` directly. Gradle uses
+the default debug key for release builds. Only the publish job needs
+repository write access. No release keystore, signing secrets or GitHub
+environment are required.
 
-Protect release tags so only trusted maintainers can create them. In GitHub
-Settings → Environments, create `android-release`, restrict deployments to
-release tags and add these environment secrets.
-
-| Secret | Value |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Base64 of the private Android keystore (`base64 < release.jks`) |
-| `ANDROID_KEY_ALIAS` | Signing key alias |
-| `ANDROID_STORE_PASSWORD` | Keystore password |
-| `ANDROID_KEY_PASSWORD` | Private key password |
-
-Keep the keystore outside the repository and back it up. Android requires
-the same signing key for updates. Switching from a local debug key requires
-uninstalling the old app, which removes its local data.
-
-The release job replaces the build's debug signature with the release
-signature and verifies the APK before publishing. Missing or invalid
-credentials block publication. Only this job needs repository write access.
+Android generates a debug key on each fresh runner. Installing a later build
+with a different key requires uninstalling the previous app, which deletes
+its local data.
 
 ## VS Code targets
 
