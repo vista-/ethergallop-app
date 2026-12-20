@@ -1,5 +1,39 @@
 # Android APK build
 
+## GitHub Actions
+
+On pull requests, branch pushes and pushes of tags matching `vX.Y.Z` (three
+decimal numbers), run Flutter analysis, the tests in `test/` and a universal
+release APK build on Linux. Use Flutter 3.47.7, JDK 17 and Android SDK 37.
+Keep the platform preview goldens as a local check. There is no iOS job.
+
+Only a successful tag build can publish. For example, pushing `v0.8.1`
+sets Android's version name to `0.8.1` and publishes
+`ethergallop-v0.8.1.apk` on that tag's GitHub Release. The workflow run
+number supplies the Android version code. Use a new tag for each release.
+Mark releases as prereleases while the firmware uses a shared passkey.
+
+### One-time signing setup
+
+Protect release tags so only trusted maintainers can create them. In GitHub
+Settings → Environments, create `android-release`, restrict deployments to
+release tags and add these environment secrets.
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Base64 of the private Android keystore (`base64 < release.jks`) |
+| `ANDROID_KEY_ALIAS` | Signing key alias |
+| `ANDROID_STORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_PASSWORD` | Private key password |
+
+Keep the keystore outside the repository and back it up. Android requires
+the same signing key for updates. Switching from a local debug key requires
+uninstalling the old app, which removes its local data.
+
+The release job replaces the build's debug signature with the release
+signature and verifies the APK before publishing. Missing or invalid
+credentials block publication. Only this job needs repository write access.
+
 ## VS Code targets
 
 Use **Tasks → Run Build Task** to choose Android or iOS in debug, profile
@@ -25,7 +59,7 @@ maximum of API 36.
 - `flutter build apk --profile --no-pub`
 - `flutter build apk --release --no-pub`
 
-Release builds currently use the debug signing key.
+Local release builds use the debug signing key.
 
 ## Built-in Kotlin migration · 2026-12-17
 
